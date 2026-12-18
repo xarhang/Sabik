@@ -208,10 +208,11 @@ impl PysType {
                 }
                 true
             }
-            // ObjectShape is structurally a Dict[str, Any]
-            (PysType::Object(_), PysType::Dict(k, v)) => {
+            // ObjectShape is structurally compatible with Dict[str, V] when all field types match V
+            (PysType::Object(src), PysType::Dict(k, v)) => {
                 matches!(**k, PysType::Str | PysType::Any)
-                    && matches!(**v, PysType::Any | PysType::Unknown)
+                    && (matches!(**v, PysType::Any | PysType::Unknown)
+                        || src.fields.iter().all(|f| f.ty.is_assignable_to(v)))
             }
             (PysType::Callable { .. }, PysType::Callable { .. }) => true,
             (PysType::Awaitable(a), PysType::Awaitable(b)) => a.is_assignable_to(b),

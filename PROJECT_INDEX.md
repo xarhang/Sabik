@@ -26,7 +26,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 - **Workspace Root:** `/home/sahang/Desktop/pystrict`
 - **Current Active Phase:** **All 4 Phases Complete (`27 / 27` tasks verified)**
 - **Last Build / Test Status:**
-  - `cargo test`: **53 passed, 0 failed, 0 warnings** (`5` unit + `14` comprehensive frontend/CLI + `7` comprehensive runtime/security + `10` Phase 1A + `5` Phase 1B + `6` Phase 2 + `2` Phase 3 + `4` Phase 4)
+  - `cargo test`: **66 passed, 0 failed, 0 warnings** (`5` unit + `13` 4-layer compiler hardening [differential C++20-vs-CPython, 1,000-case fuzz, 80-file Python stdlib corpus, conformance] + `14` comprehensive frontend/CLI + `7` comprehensive runtime/security + `10` Phase 1A + `5` Phase 1B + `6` Phase 2 + `2` Phase 3 + `4` Phase 4)
   - `cargo fmt --check` & `cargo clippy --all-targets -- -D warnings`: **Passed (`0` warnings)**
   - `cargo build --release`: **Passed (`0` warnings)** → `./target/release/pys`
   - `python3 benchmarks/bench.py` (2M iters vs CPython 3.14.4): `sum_sq` **`77.7x`**, `par_sum_sq` **`104.2x`**, `dot_f64` **`49.1x`**, `struct_loop` **`178.6x`**
@@ -81,7 +81,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 
 ---
 
-## 3. File & Symbol Registry (79 Verified Files)
+## 3. File & Symbol Registry (80 Verified Files)
 
 | Path | Phase | Status | Lines | SHA-256 (12) | Key Public Symbols / Purpose |
 |---|---|---|---:|---|---|
@@ -123,13 +123,13 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `src/frontend/mod.rs` | P1A | `verified` | 111 | `05fb09081105` | `compile_source()` full frontend + HIR + effects + region analysis pipeline |
 | `src/frontend/preprocessor.rs` | P1A | `verified` | 131 | `9d0a4cd4fa31` | Lexer-verified 0-byte-shift `preprocess_pys()` |
 | `src/frontend/parser.rs` | P1A | `verified` | 68 | `fe52e0fdfbad` | `parse_module_py314()` (`ruff_python_parser = "=0.0.24"`, `PY314`) |
-| `src/frontend/types.rs` | P1A | `verified` | 375 | `075b02757ebc` | `PysType` (`Awaitable`, `subtract`), `ObjectShape`, `FunctionSig`, `TypeEnv` |
+| `src/frontend/types.rs` | P1A | `verified` | 447 | `a475c1c685c8` | `PysType` (`Awaitable`, `subtract`, `ObjectShape` → `Dict[str, V]`), `ObjectShape`, `FunctionSig`, `TypeEnv` |
 | `src/frontend/stubs.rs` | P1A | `verified` | 189 | `571e278182b6` | `StubLoader` (`.pys`/`.py`/`.pyi` & `.venv` site-packages) |
-| `src/frontend/type_checker.rs` | P1A | `verified` | 1973 | `3af2a70ed748` | `check_and_build_hir()` (`isinstance` narrowing, `async`/`await`, `Expr::Dict` shapes) |
+| `src/frontend/type_checker.rs` | P1A | `verified` | 1999 | `1864d3ea59b7` | `check_and_build_hir()` (`isinstance` narrowing, `async`/`await`, slice typing, `Expr::Dict` shapes) |
 | `src/ir/mod.rs` | P1A | `verified` | 4 | `6202827b8bec` | IR module exports |
 | `src/ir/hir.rs` | P1A | `verified` | 98 | `dd812d32ebef` | `HirModule`, `ModuleHashes`, `CallTrust`, `HirFunction`, `InlineShapeSpan` |
 | `src/ir/effects.rs` | P1A | `verified` | 502 | `9c172e4f57e1` | `EffectKind`, `analyze_effects()` (transitive `@pure`/`@allow` `E011`) |
-| `src/ir/analysis.rs` | P1A | `verified` | 328 | `c2af5f35272d` | `ExecTier`, `analyze_hir_regions()` (including `list[Interface]`), `E012` `par_range` race verifier |
+| `src/ir/analysis.rs` | P1A | `verified` | 368 | `defaa18127aa` | `ExecTier`, `analyze_hir_regions()` (including `list[Interface]`), `E012` `par_range` race & outer-float verifier |
 | `src/ir/explain.rs` | P1A | `verified` | 77 | `6e589ad3bf97` | `ExplainReport`, `build_explain_report()`, human & JSON formatters |
 | `src/backend_py/mod.rs` | P1A–P4 | `verified` | 3 | `a397c8e38cee` | Python backend exports |
 | `src/backend_py/transformer.rs` | P1A | `verified` | 357 | `4b9be26d83ed` | `emit_runtime_python()` (zero-cost erasure, PEP 649 `TypedDict` rewrite, `parse_json[T]` auto-routing `pys_native.json_loads`) |
@@ -165,6 +165,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `tests/phase4_tooling.rs` | P4 | `verified` | 162 | `8cc2fdb313fe` | 4 end-to-end Phase 4 `fmt`, self-contained portable `build`, `lsp` hover & incremental `sig_sha256` workspace tests |
 | `tests/comprehensive_frontend_cli.rs` | P4 | `verified` | 372 | `dc1245b14238` | 14 end-to-end frontend (`E001`–`E012`, pragma, narrowing, `async`, Unicode) & CLI (`--stdin`, `--fix`, `emit-py`, `init`, `fmt`, `schema`, `context`) tests |
 | `tests/comprehensive_runtime_security.rs` | P4 | `verified` | 289 | `d4b224b86045` | 7 end-to-end Tier-1/Tier-3 parity, C++20 safe-trap, `parse_json` validation, Linux sandbox (TCP/UDP/UNIX/`ctypes`/env/write), LSP & MCP tests |
+| `tests/compiler_hardening.rs` | P4 | `verified` | 559 | `2e0609390bfa` | 13 4-layer hardening tests: differential C++20-vs-CPython matrix, 1,000-case no-panic fuzz, 80-file Python stdlib corpus, and language/CLI conformance |
 
 ---
 
@@ -187,3 +188,4 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `2026-12-18 08:25` | `P4-WORKFLOW` | Updated `PLAN.md`, `PROJECT_INDEX.md` | Paired `Git` + `PROJECT_INDEX.md` workflow and forbade unilateral `git restore`. | `sha256sum` verified. |
 | `2026-12-18 08:34` | `P4-POLISH` | Updated `types.rs`, `type_checker.rs`, `sandbox.rs`, `phase1a_core.rs`, `README.md`, `PROJECT_INDEX.md`; created `editors/vscode/*`, `install.sh`, `.github/workflows/release.yml`; initialized Git repo | Added `isinstance()` union narrowing, `async def`/`await` `Awaitable[T]` checking, Linux `aarch64` Seccomp-BPF support, VS Code/Cursor `.pys` extension & TextMate grammar, `install.sh`, GitHub Release workflow, and clean initial Git commit. | `cargo test`: **32/32 passed (0 warnings)**; `cargo build --release`: **passed**. |
 | `2026-12-18 08:46` | `P4-OSS-HARDEN` | Created `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/*`, `.github/pull_request_template.md`, `docs/*`, `tests/comprehensive_frontend_cli.rs`, `tests/comprehensive_runtime_security.rs`; updated `.github/workflows/ci.yml`, `README.md`, `PROJECT_INDEX.md`, and fixed all 16 clippy lints + `cargo fmt` | Added complete open-source governance docs, user language/CLI/error-code guides, 21 new comprehensive frontend/CLI/codegen/sandbox tests, strict CI (`fmt --check` + `clippy -D warnings`), and formatted workspace. | `cargo test`: **53/53 passed**; `cargo clippy --all-targets -- -D warnings`: **0 warnings**; `cargo fmt --check`: **clean**; `cargo build --release`: **passed**. |
+| `2026-12-18 08:58` | `P4-HARDENING-SUITE` | Created `tests/compiler_hardening.rs`; fixed 3 real compiler bugs in `src/frontend/type_checker.rs`, `src/frontend/types.rs`, `src/ir/analysis.rs`; updated `CHANGELOG.md`, `PROJECT_INDEX.md` | Added 4-layer compiler hardening suite (differential C++20-vs-CPython parity, 1,000-case no-panic fuzz, 80-file Python stdlib corpus, conformance matrix) and fixed slice type inference, `ObjectShape` → `dict[str, V]` assignability, and outer-local float `par_range` `E012` detection. | `cargo test`: **66/66 passed**; `cargo clippy --all-targets -- -D warnings`: **0 warnings**; `cargo fmt --check`: **clean**; `cargo build --release`: **passed**. |

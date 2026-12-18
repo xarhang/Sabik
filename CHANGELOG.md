@@ -8,8 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - Open-source governance and documentation: `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub issue/PR templates, and `docs/` (`language-guide.md`, `cli-reference.md`, `error-codes.md`).
-- Expanded integration and edge-case test suites covering all error codes (`E001`–`E012`), CLI flags, C++20 trap parity, and Linux sandbox security boundaries.
-- CI enforcement for `cargo fmt --check` and `cargo clippy --all-targets`.
+- Expanded integration, edge-case, and 4-layer compiler hardening test suites (`66` tests total): differential C++20-vs-CPython parity matrix, 1,000-case no-panic UTF-8/syntax fuzz harness, 80-file real Python stdlib corpus test, and language/CLI/sandbox conformance checks.
+- CI enforcement for `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`.
+
+### Fixed
+- Preserve container type when slicing `list[T]`, `i64_array`, `f64_array`, and `bytes` (`squares[:3]` now infers `list[int]` instead of `int`).
+- Allow structural `ObjectShape` literals (e.g. `{"count": 1}`) to assign to typed `dict[str, V]` when all field types are assignable to `V`.
+- Detect outer local `float` variables in `par_range` `E012` determinism checks (not only function parameters).
 
 ## [0.1.0] - 2026-12-18
 

@@ -1217,12 +1217,38 @@ impl<'a> TypeChecker<'a> {
                     }
                 }
                 let val_ty = self.infer_expr(&s.value, None);
+                let is_slice = matches!(s.slice.as_ref(), Expr::Slice(_));
                 let slice_ty = self.infer_expr(&s.slice, None);
                 match val_ty {
-                    PysType::List(t) => *t,
-                    PysType::I64Array => PysType::Int,
-                    PysType::F64Array => PysType::Float,
+                    PysType::List(t) => {
+                        if is_slice {
+                            PysType::List(t)
+                        } else {
+                            *t
+                        }
+                    }
+                    PysType::I64Array => {
+                        if is_slice {
+                            PysType::I64Array
+                        } else {
+                            PysType::Int
+                        }
+                    }
+                    PysType::F64Array => {
+                        if is_slice {
+                            PysType::F64Array
+                        } else {
+                            PysType::Float
+                        }
+                    }
                     PysType::Str => PysType::Str,
+                    PysType::Bytes => {
+                        if is_slice {
+                            PysType::Bytes
+                        } else {
+                            PysType::Int
+                        }
+                    }
                     PysType::Dict(_, v) => *v,
                     PysType::Object(shape) => {
                         if let Expr::StringLiteral(sl) = s.slice.as_ref() {

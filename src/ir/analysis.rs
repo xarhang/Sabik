@@ -192,45 +192,71 @@ fn verify_par_range_in_stmts(
     sm: &SourceMap,
     diags: &mut Vec<Diagnostic>,
 ) {
+    let mut outer_floats: BTreeSet<String> = params
+        .iter()
+        .filter(|p| p.ty == PysType::Float)
+        .map(|p| p.name.clone())
+        .collect();
+
     for stmt in stmts {
-        if let Stmt::For(f) = stmt {
-            let is_par = match f.iter.as_ref() {
-                Expr::Call(c) => {
-                    matches!(c.func.as_ref(), Expr::Name(n) if n.id.as_str() == "par_range")
+        match stmt {
+            Stmt::AnnAssign(aa) => {
+                if let Expr::Name(n) = aa.target.as_ref() {
+                    if matches!(aa.annotation.as_ref(), Expr::Name(t) if t.id.as_str() == "float") {
+                        outer_floats.insert(n.id.to_string());
+                    }
                 }
-                _ => false,
-            };
-            if is_par {
-                let induction = match f.target.as_ref() {
-                    Expr::Name(n) => Some(n.id.as_str()),
-                    _ => None,
-                };
-                let mut locals: BTreeSet<String> = BTreeSet::new();
-                if let Some(ind) = induction {
-                    locals.insert(ind.to_string());
-                }
-                check_par_body(
-                    &f.body,
-                    induction,
-                    fn_name,
-                    is_fast_math,
-                    params,
-                    &mut locals,
-                    source,
-                    sm,
-                    diags,
-                );
-            } else {
-                verify_par_range_in_stmts(
-                    &f.body,
-                    fn_name,
-                    is_fast_math,
-                    params,
-                    source,
-                    sm,
-                    diags,
-                );
             }
+            Stmt::Assign(a) => {
+                if matches!(a.value.as_ref(), Expr::NumberLiteral(nl) if matches!(nl.value, ruff_python_ast::Number::Float(_)))
+                {
+                    for target in &a.targets {
+                        if let Expr::Name(n) = target {
+                            outer_floats.insert(n.id.to_string());
+                        }
+                    }
+                }
+            }
+            Stmt::For(f) => {
+                let is_par = match f.iter.as_ref() {
+                    Expr::Call(c) => {
+                        matches!(c.func.as_ref(), Expr::Name(n) if n.id.as_str() == "par_range")
+                    }
+                    _ => false,
+                };
+                if is_par {
+                    let induction = match f.target.as_ref() {
+                        Expr::Name(n) => Some(n.id.as_str()),
+                        _ => None,
+                    };
+                    let mut locals: BTreeSet<String> = BTreeSet::new();
+                    if let Some(ind) = induction {
+                        locals.insert(ind.to_string());
+                    }
+                    check_par_body(
+                        &f.body,
+                        induction,
+                        fn_name,
+                        is_fast_math,
+                        &outer_floats,
+                        &mut locals,
+                        source,
+                        sm,
+                        diags,
+                    );
+                } else {
+                    verify_par_range_in_stmts(
+                        &f.body,
+                        fn_name,
+                        is_fast_math,
+                        params,
+                        source,
+                        sm,
+                        diags,
+                    );
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -241,7 +267,7 @@ fn check_par_body(
     induction: Option<&str>,
     fn_name: &str,
     is_fast_math: bool,
-    params: &[crate::frontend::types::ParamSig],
+    outer_floats: &BTreeSet<String>,
     locals: &mut BTreeSet<String>,
     source: &str,
     sm: &SourceMap,
@@ -284,9 +310,7 @@ fn check_par_body(
                 if let Expr::Name(n) = aa.target.as_ref() {
                     if !locals.contains(n.id.as_str()) {
                         // Outer variable reduction: only associative `+=` on non-float (unless @fast_math) is allowed
-                        let is_float_var = params
-                            .iter()
-                            .any(|p| p.name == n.id.as_str() && p.ty == PysType::Float);
+                        let is_float_var = outer_floats.contains(n.id.as_str());
                         if aa.op != Operator::Add {
                             let pos = sm.byte_to_pos(source, usize::from(aa.range().start()));
                             diags.push(Diagnostic::error(

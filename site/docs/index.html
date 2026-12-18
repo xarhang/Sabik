@@ -229,7 +229,15 @@ def read_file(path: str) -&gt; str:
     }
   }
 }</code></pre>
-        <p>Agents can load compact rules via <code>pys docs --llm</code> (&lt;2,000 tokens) or the full single-file spec via <code>pys docs --llm-full</code> (also hosted at <a href="../llms.txt">/llms.txt</a> and <a href="../llms-full.txt">/llms-full.txt</a>).</p>
+        <p>Agents can load compact rules via <code>pys docs --llm</code> (&lt;2,000 tokens) or the full single-file spec via <code>pys docs --llm-full</code> (also hosted at <a href="../llms.txt">/llms.txt</a> and <a href="../llms-full.txt">/llms-full.txt</a>). AI coding agents do <strong>not</strong> require the VS Code extension—they validate and fix code directly via <code>pys mcp</code> or <code>pys check --json</code>.</p>
+
+        <h3>Install the Agent Skill (<code>SKILL.md</code>)</h3>
+        <p>A portable Agent Skill (<a href="https://github.com/xarhang/pystrict/blob/main/skills/pystrict/SKILL.md">skills/pystrict/SKILL.md</a>) works across Antigravity, Claude Code, Cursor, Codex, and OpenCode:</p>
+        <pre data-lang="bash" data-title="Add PyStrict Skill to AI Agents" data-copy><code>npx skills add xarhang/pystrict
+# Or copy manually into your agent skills folder:
+mkdir -p .agents/skills/pystrict
+curl -fsSL https://raw.githubusercontent.com/xarhang/pystrict/main/skills/pystrict/SKILL.md \
+  -o .agents/skills/pystrict/SKILL.md</code></pre>
       </section>
 
       <section id="sandbox" class="docs-section">

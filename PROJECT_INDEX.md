@@ -81,7 +81,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 
 ---
 
-## 3. File & Symbol Registry (94 Verified Files)
+## 3. File & Symbol Registry (95 Verified Files)
 
 | Path | Phase | Status | Lines | SHA-256 (12) | Key Public Symbols / Purpose |
 |---|---|---|---:|---|---|
@@ -89,9 +89,9 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `PROJECT_INDEX.md` | P0 | `verified` | — | *(self)* | Living architecture/symbol index & verification ledger (paired with `Git`) |
 | `Cargo.toml` | P1A–P3 | `verified` | 34 | `e804e08817f8` | `pystrict` (lib), `pys` (bin), crate metadata, pinned `ruff_python_parser = "=0.0.24"`, `landlock`, `pyo3 0.30.1` |
 | `build.rs` | P3 | `verified` | 37 | `034d58130b68` | Dynamic `python3`/`python` `sysconfig` `INSTSONAME` → `OUT_DIR/LDLIBRARY` symlink |
-| `README.md` | P4 | `verified` | 132 | `86f820610eef` | Grounded README with Shared-HIR positioning, ecosystem comparison table, badges, website link & synced benchmarks |
+| `README.md` | P4 | `verified` | 142 | `d4bf306876b3` | Grounded README with Shared-HIR positioning, ecosystem comparison, AI Agent Skill instructions & synced benchmarks |
 | `SECURITY.md` | P4 | `verified` | 47 | `f638f8368a3d` | Vulnerability reporting policy & Linux `--sandbox` threat model |
-| `CHANGELOG.md` | P4 | `verified` | 45 | `b428d5946981` | Keep-a-Changelog release history (`[Unreleased]`, `[0.1.0]`) |
+| `CHANGELOG.md` | P4 | `verified` | 51 | `cbc9d3586cad` | Keep-a-Changelog release history (`[Unreleased]`, `[0.1.0]`) |
 | `CONTRIBUTING.md` | P4 | `verified` | 56 | `415e2cea7d74` | Dev setup, verification commands, engineering rules & PR checklist |
 | `CODE_OF_CONDUCT.md` | P4 | `verified` | 30 | `f7a015844477` | Contributor Covenant v2.1 |
 | `LICENSE` | P4 | `verified` | 21 | `e76be56527cb` | MIT License |
@@ -108,7 +108,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `docs/cli-reference.md` | P4 | `verified` | 98 | `9f44ca1b66cf` | Complete reference for all 15 `pys` CLI subcommands and flags |
 | `docs/error-codes.md` | P4 | `verified` | 18 | `5fcd652d529e` | Reference table for diagnostics `E001`–`E012` |
 | `site/index.html` | P4 | `verified` | 558 | `851d5f5d7f77` | GitHub Pages landing page with Shared-HIR 4-gap section, ecosystem comparison table, pipeline, showcase & benchmarks |
-| `site/docs/index.html` | P4 | `verified` | 282 | `3ba4e3265f42` | Searchable full documentation portal with `0. Positioning & Scope`, `Cmd+K` / `/` command palette, syntax highlighting & `E001`–`E012` |
+| `site/docs/index.html` | P4 | `verified` | 290 | `ee0a5bcfa53c` | Searchable full documentation portal with `0. Positioning & Scope`, Agent Skill (`SKILL.md`), `Cmd+K` / `/` command palette & `E001`–`E012` |
 | `site/assets/style.css` | P4 | `verified` | 1183 | `f682699796ef` | Dark-first + light developer design system, frosted header, IDE code window chrome, token palette, scroll reveal & command palette |
 | `site/assets/app.js` | P4 | `verified` | 503 | `fefe5d6afbca` | Deterministic single-pass highlighter (`pys`/`py`/`cpp`/`bash`/`json`), showcase tabs, animated bars, `IntersectionObserver` & `Cmd+K` search |
 | `site/assets/favicon.svg` | P4 | `verified` | 17 | `299e6a215ccb` | Crisp geometric `pys` SVG icon |
@@ -122,6 +122,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `benchmarks/bench.py` | P4 | `verified` | 135 | `c9c2db0e676d` | Reproducible benchmark script (`pys run` vs `python3`) |
 | `llms.txt` | P1A | `verified` | 54 | `952936abca49` | Compact (`<2,000`-token) CLI & `.pys` syntax reference embedded via `include_str!` |
 | `llms-full.txt` | P4 | `verified` | 203 | `51ddfa213f4c` | Complete single-file AI-agent reference (`pys docs --llm-full`) |
+| `skills/pystrict/SKILL.md` | P4 | `verified` | 119 | `44a9d5ef79b2` | Portable Agent Skill (`npx skills add xarhang/pystrict`) for Antigravity, Claude Code, Cursor, Codex & OpenCode |
 | `src/main.rs` | P1A | `verified` | 5 | `289cf367f227` | `main() -> ExitCode` |
 | `src/lib.rs` | P1A–P4 | `verified` | 14 | `169dfba58848` | Public exports + `LLMS_SPEC` + `LLMS_FULL_SPEC` |
 | `src/cli.rs` | P1A–P4 | `verified` | 661 | `8d13c67f0461` | All 15 CLI subcommands (including `pys docs --llm-full`) |
@@ -212,4 +213,5 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `2026-12-18 14:07` | `P4-GH-PAGES-SITE` | Created `site/index.html`, `site/docs/index.html`, `site/assets/*`, `site/robots.txt`, `site/sitemap.xml`, `.github/workflows/pages.yml`; updated `README.md`, `CHANGELOG.md`, `PROJECT_INDEX.md` | Added grounded, SEO-ready GitHub Pages landing & searchable docs portal (with JSON-LD, Open Graph, `sitemap.xml`, `robots.txt`, dark/light theme, and automated `pages.yml` deployment staging `llms.txt`/`llms-full.txt`). | XML/HTML/47-link audit: **passed**; `cargo test --lib`: **5/5 passed**; zero host paths. |
 | `2026-12-18 14:30` | `P4-PAGES-UI-NODE24` | Upgraded `.github/workflows/{ci,release,pages}.yml` to Node 24 actions (`setup-python@v7`, `configure-pages@v6`, `upload-pages-artifact@v5`, `deploy-pages@v5`, `action-gh-release@v3`); redesigned `site/index.html`, `site/docs/index.html`, `site/assets/{style.css,app.js,favicon.svg}`; updated `CHANGELOG.md`, `PROJECT_INDEX.md` | Upgraded all workflows off deprecated Node 20 actions and rebuilt the site UI with dark-first architectural layout, IDE code chrome, deterministic syntax highlighter, scroll-reveal + animated benchmark bars, architecture pipeline, and `Cmd+K` docs command palette. | HTML/XML/CSS/link audit: **passed**; `cargo test --lib`: **5/5 passed**; zero host paths; CI 3-OS + Pages: **passed**. |
 | `2026-12-18 15:00` | `P4-DOCS-HIR-SYNC` | Updated `site/index.html`, `README.md`, `docs/language-guide.md`, `PLAN.md`, `PROJECT_INDEX.md` | Clarified Shared-HIR (`HirModule`) positioning and 4 gaps in `site/index.html` & `README.md`, fixed `ExecTier` names in `docs/language-guide.md`, updated `PLAN.md` to `87/87`, and synced benchmark table across all docs. | HTML/anchor/JSON-LD audit: **passed**; `cargo test --lib`: **5/5 passed**; zero host paths; Pages: **passed**. |
-| `2026-12-18 15:26` | `P4-POSITIONING-COMPARE` | Updated `PLAN.md`, `README.md`, `site/index.html`, `site/docs/index.html`, `PROJECT_INDEX.md` | Added grounded positioning ("TypeScript-style strict Python superset + Shared-HIR toolchain, zero lock-in") and honest ecosystem comparison tables (`Pyright/Mypy/ty`, `Pydantic`, `Numba/Cython/Codon`, `Docker/E2B`, `Mojo`) across Page, Docs, README, and PLAN. | HTML/anchor/JSON-LD audit: **passed**; `cargo test --lib`: **5/5 passed**; zero host paths. |
+| `2026-12-18 15:26` | `P4-POSITIONING-COMPARE` | Updated `PLAN.md`, `README.md`, `site/index.html`, `site/docs/index.html`, `PROJECT_INDEX.md` | Added grounded positioning ("TypeScript-style strict Python superset + Shared-HIR toolchain, zero lock-in") and honest ecosystem comparison tables (`Pyright/Mypy/ty`, `Pydantic`, `Numba/Cython/Codon`, `Docker/E2B`, `Mojo`) across Page, Docs, README, and PLAN. | HTML/anchor/JSON-LD audit: **passed**; `cargo test --lib`: **5/5 passed**; zero host paths; Pages: **passed**. |
+| `2026-12-18 15:35` | `P4-AGENT-SKILL` | Created `skills/pystrict/SKILL.md`; updated `README.md`, `site/docs/index.html`, `CHANGELOG.md`, `PROJECT_INDEX.md` | Added portable cross-agent `SKILL.md` (`npx skills add xarhang/pystrict`), documented that AI agents do not need the VS Code extension, and added setup steps to README & Docs portal. | YAML frontmatter + HTML/anchor audit: **passed**; `cargo test --lib`: **5/5 passed**; zero host paths. |

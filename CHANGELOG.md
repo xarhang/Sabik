@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- Portable AI coding agent skill ([`skills/pystrict/SKILL.md`](./skills/pystrict/SKILL.md)) installable via `npx skills add xarhang/pystrict` or manual `.agents/skills/pystrict/` copy across Antigravity, Claude Code, Cursor, Codex, and OpenCode.
 - Upgraded GitHub Actions workflows (`.github/workflows/ci.yml`, `release.yml`, `pages.yml`) to the latest Node 24-compatible action versions (`actions/setup-python@v7`, `actions/configure-pages@v6`, `actions/upload-pages-artifact@v5`, `actions/deploy-pages@v5`, `softprops/action-gh-release@v3`).
 - Redesigned GitHub Pages landing & docs UI (`site/`) with dark-first/light architectural polish, IDE code window chrome, deterministic client-side syntax highlighting (`pys`/`py`/`cpp`/`bash`/`json`), scroll-reveal & animated benchmark comparison bars, architecture pipeline cards, and a `Cmd+K` / `/` documentation command palette.
 - Open-source governance and documentation: `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub issue/PR templates, `.github/dependabot.yml`, `llms-full.txt` (`pys docs --llm-full`), `docs/` (`language-guide.md`, `cli-reference.md`, `error-codes.md`), and an SEO-ready GitHub Pages landing & searchable docs site (`site/` + `.github/workflows/pages.yml`).

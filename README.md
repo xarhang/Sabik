@@ -69,7 +69,16 @@ Requirements: Rust (`cargo`), Python 3.12+ (tested on 3.14), and optionally `g++
 cargo build --release
 ```
 
-For `.pys` syntax highlighting in VS Code / Cursor, see [editors/vscode/README.md](./editors/vscode/README.md).
+For optional `.pys` syntax highlighting and real-time LSP diagnostics in VS Code / Cursor, see [editors/vscode/README.md](./editors/vscode/README.md). Using the VS Code extension is **optional**—CLI workflows (`pys check --json`) and AI coding agents (`pys mcp`) work directly without any editor extension.
+
+### AI Agent Skill (`SKILL.md`)
+
+Install the cross-agent PyStrict skill ([skills/pystrict/SKILL.md](./skills/pystrict/SKILL.md)) for Antigravity, Claude Code, Cursor, Codex, or OpenCode:
+
+```bash
+npx skills add xarhang/pystrict
+# Or copy skills/pystrict/ manually into .agents/skills/pystrict/ (or ~/.gemini/antigravity/skills/pystrict/)
+```
 
 Common commands:
 
@@ -129,4 +138,5 @@ Common commands:
 - [PROJECT_INDEX.md](./PROJECT_INDEX.md) — File/symbol registry and verification log.
 - [llms.txt](./llms.txt) — Compact CLI and `.pys` syntax reference (`pys docs --llm`).
 - [llms-full.txt](./llms-full.txt) — Complete single-file reference for AI coding agents (`pys docs --llm-full`).
+- [skills/pystrict/SKILL.md](./skills/pystrict/SKILL.md) — Portable Agent Skill for Antigravity, Claude Code, Cursor, Codex, and OpenCode.
 - [LICENSE](./LICENSE) — MIT License.

@@ -117,7 +117,11 @@ pub fn resolve_python_interpreter(project_root: &Path) -> PathBuf {
             return candidate;
         }
     }
-    PathBuf::from("python3")
+    if cfg!(windows) {
+        PathBuf::from("python")
+    } else {
+        PathBuf::from("python3")
+    }
 }
 
 /// Discover `.venv` site-packages directory for `.pyi` stub loading if present.

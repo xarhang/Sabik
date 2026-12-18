@@ -178,7 +178,12 @@ fn lao_utf8_column_and_emit_py_and_test_runner() {
 
     let tmp_py = std::env::temp_dir().join("pys_emitted_valid.py");
     std::fs::write(&tmp_py, &pkg.py_source).unwrap();
-    let py_out = Command::new("python3").arg(&tmp_py).output().unwrap();
+    let py_bin = if cfg!(windows) { "python" } else { "python3" };
+    let py_out = Command::new(py_bin)
+        .env("PYTHONUTF8", "1")
+        .arg(&tmp_py)
+        .output()
+        .unwrap();
     let _ = std::fs::remove_file(&tmp_py);
     assert!(
         py_out.status.success(),

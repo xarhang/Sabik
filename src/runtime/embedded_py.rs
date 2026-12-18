@@ -12,9 +12,10 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::ffi::CString;
 use std::path::Path;
-use std::sync::Once;
+use std::sync::{Mutex, Once};
 
 static INIT_INITTAB: Once = Once::new();
+static EMBEDDED_STDIO_LOCK: Mutex<()> = Mutex::new(());
 
 pub fn ensure_embedded_python_ready() {
     INIT_INITTAB.call_once(|| {
@@ -96,6 +97,9 @@ pub fn execute_embedded(file: &Path, force_strict: bool) -> Result<ExecOutput> {
         .display()
         .to_string();
 
+    let _guard = EMBEDDED_STDIO_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let result = Python::attach(|py| -> PyResult<ExecOutput> {
         // Install `.pys` import hook and add parent_dir to sys.path (without duplicating)
         let hook_cstr = CString::new(PYS_META_PATH_HOOK).unwrap();

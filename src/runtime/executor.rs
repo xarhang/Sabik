@@ -120,14 +120,16 @@ pub fn execute_file(file: &Path, args: &[String], force_strict: bool) -> Result<
     }
 
     let mut cmd = Command::new(&python_bin);
+    cmd.env("PYTHONUTF8", "1");
     cmd.arg(&exec_path);
     cmd.args(args);
     if let Some(parent) = file.parent() {
         let existing_pp = std::env::var("PYTHONPATH").unwrap_or_default();
+        let sep = if cfg!(windows) { ";" } else { ":" };
         let new_pp = if existing_pp.is_empty() {
             parent.display().to_string()
         } else {
-            format!("{}:{}", parent.display(), existing_pp)
+            format!("{}{sep}{}", parent.display(), existing_pp)
         };
         cmd.env("PYTHONPATH", new_pp);
     }

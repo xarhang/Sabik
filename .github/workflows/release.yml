@@ -19,9 +19,18 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             artifact: pys-macos-aarch64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: pys-windows-x86_64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256)
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch --depth 1 origin "${{ github.sha }}"
+          git checkout FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
@@ -29,7 +38,9 @@ jobs:
           python-version: "3.13"
       - name: Build release binary
         run: cargo build --release
-      - name: Package tarball & SHA-256 checksum
+      - name: Package archive & SHA-256 checksum (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
           mkdir -p dist
           cp target/release/pys LICENSE README.md llms.txt llms-full.txt dist/
@@ -39,9 +50,17 @@ jobs:
           else
             shasum -a 256 ${{ matrix.artifact }}.tar.gz > ${{ matrix.artifact }}.tar.gz.sha256
           fi
+      - name: Package archive & SHA-256 checksum (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target\release\pys.exe, LICENSE, README.md, llms.txt, llms-full.txt dist\
+          Compress-Archive -Path dist\* -DestinationPath "${{ matrix.artifact }}.zip" -Force
+          $hash = (Get-FileHash "${{ matrix.artifact }}.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  ${{ matrix.artifact }}.zip" | Out-File -Encoding ascii "${{ matrix.artifact }}.zip.sha256"
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            ${{ matrix.artifact }}.tar.gz
-            ${{ matrix.artifact }}.tar.gz.sha256
+            ${{ matrix.artifact }}.*

@@ -5,7 +5,8 @@ use std::process::Command;
 /// by querying `python3` `sysconfig` (`LIBDIR`, `LDLIBRARY`, `INSTSONAME`).
 fn main() {
     println!("cargo:rerun-if-env-changed=PYO3_PYTHON");
-    let py = std::env::var("PYO3_PYTHON").unwrap_or_else(|_| "python3".to_string());
+    let default_py = if cfg!(windows) { "python" } else { "python3" };
+    let py = std::env::var("PYO3_PYTHON").unwrap_or_else(|_| default_py.to_string());
     let script = "import sysconfig, os; print(sysconfig.get_config_var('LIBDIR') or ''); print(sysconfig.get_config_var('LDLIBRARY') or ''); print(sysconfig.get_config_var('INSTSONAME') or '')";
 
     if let Ok(out) = Command::new(&py).args(["-c", script]).output() {

@@ -51,16 +51,21 @@ pub fn add_packages(project_dir: &Path, packages: &[String]) -> Result<String> {
         ));
     }
 
+    let sys_py = if cfg!(windows) { "python" } else { "python3" };
     if !venv_dir.is_dir() {
-        let st = Command::new("python3")
+        let st = Command::new(sys_py)
             .args(["-m", "venv", &venv_dir.display().to_string()])
             .status()
-            .context("Failed to create `.venv` via `python3 -m venv`")?;
+            .context("Failed to create `.venv` via `python -m venv`")?;
         if !st.success() {
-            bail!("`python3 -m venv` failed");
+            bail!("`{sys_py} -m venv` failed");
         }
     }
-    let venv_py = venv_dir.join("bin").join("python");
+    let venv_py = if cfg!(windows) {
+        venv_dir.join("Scripts").join("python.exe")
+    } else {
+        venv_dir.join("bin").join("python")
+    };
     let out = Command::new(&venv_py)
         .args(["-m", "pip", "install"])
         .args(packages)

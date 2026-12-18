@@ -1,0 +1,73 @@
+interface Point:
+    x: float
+    y: float
+    weight: int
+
+@pure
+def sum_sq(n: int) -> int:
+    acc = 0
+    for i in range(n):
+        acc += i * i
+    return acc
+
+@pure
+def dot_f64(a: f64_array, b: f64_array) -> float:
+    acc = 0.0
+    for i in range(len(a)):
+        acc += a[i] * b[i]
+    return acc
+
+@pure
+def weighted_distance_loop(p: Point, reps: int) -> float:
+    acc = 0.0
+    for i in range(reps):
+        acc += (p["x"] * p["x"] + p["y"] * p["y"]) * float(p["weight"])
+    return acc
+
+@pure
+def math_parity_loop(a: int, b: int) -> int:
+    res = 0
+    for i in range(1):
+        res = (a // b) * 100 + (a % b)
+    return res
+
+@pure
+def fma_parity_loop(x: float, y: float, z: float) -> float:
+    res = 0.0
+    for i in range(1):
+        res = x * y + z
+    return res
+
+@pure
+def banker_round_loop(x: float) -> int:
+    res = 0
+    for i in range(1):
+        res = round(x)
+    return res
+
+@pure
+def shift_loop(a: int, b: int) -> int:
+    res = 0
+    for i in range(1):
+        res = a << b
+    return res
+
+@pure
+def count_ascii_bytes(s: str) -> int:
+    acc = 0
+    for i in range(len(s)):
+        acc += ord(s[i])
+    return acc
+
+pt: Point = {"x": 3.0, "y": 4.0, "weight": 2}
+a = f64_array([0.5] * 100000)
+b = f64_array([2.0] * 100000)
+print("sum_sq(2000000):", sum_sq(2000000))
+print("sum_sq_bigint:", sum_sq(10000000))
+print("dot_f64:", dot_f64(a, b))
+print("struct_loop:", weighted_distance_loop(pt, 1000))
+print("neg_divmod:", math_parity_loop(-7, 2))
+print("fma_zero:", repr(fma_parity_loop(0.1, 10.0, -1.0)))
+print("banker_round:", banker_round_loop(2.5), banker_round_loop(3.5))
+print("shift_bigint:", shift_loop(1, 65))
+print("str_bytes:", count_ascii_bytes("ABC"))

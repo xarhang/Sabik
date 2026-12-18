@@ -1,0 +1,26 @@
+interface User:
+    name: str
+    age: int
+
+def missing_param_type(x, y: int) -> int:
+    return y + 1
+
+def bad_return(n: int) -> int:
+    return "not an int"
+
+def check_reassignment() -> int:
+    count = 10
+    count = "oops"
+    return count
+
+def bad_field_access(u: User) -> str:
+    return u["nonexistent"]
+
+@pure
+def impure_violation() -> str:
+    import os
+    return os.getenv("HOME") or ""
+
+bad_user: User = {"name": "Ada"}
+msg = "ພາສາລາວ"
+wrong_add: int = 1 + "two"

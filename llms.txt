@@ -1,0 +1,57 @@
+# PyStrict (`pys`) — Language & CLI Reference
+
+## Overview
+PyStrict (`pys`) is a static type checker and hybrid C++20 loop compiler for Python 3.12+.
+- `.pys` files use strict static typing with `interface`, inline `{ key: type }` annotations, and an auto-imported prelude.
+- `.py` files run with standard Python compatibility (add `# pys: strict` near the top to opt into strict checking).
+
+## `.pys` Language Rules
+1. **Auto-Prelude (no imports required in `.pys`):**
+   `Any`, `Optional`, `Union`, `Callable`, `Final`, `TypedDict`, `i64_array`, `f64_array`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
+2. **`interface` Declarations:**
+   ```python
+   interface User:
+       name: str
+       age: int
+       email: str | None = None
+   ```
+   Supports dict literals `{"name": "Ada", "age": 30}`, constructors `User(name="Ada", age=30)`, and runtime boundary validation.
+3. **Inline Structural Object Types:**
+   ```python
+   def format_user(u: { name: str, age: int }) -> str:
+       return f"{u['name']} ({u['age']})"
+   ```
+   For JSON keys that match Python keywords, use string keys: `{"from": str, "class": str}`.
+4. **Strict Mode Rules (`.pys`):**
+   - Function parameters require explicit type annotations (`E003`).
+   - Return types may be annotated or inferred from return statements.
+   - Variable types lock on initial assignment (`E002` on incompatible reassignment unless annotated as a union or `Any`).
+   - Static dict/interface key lookups are checked (`E007`).
+   - `T | None` narrows inside `if x is not None:` and after `if x is None: return ...`.
+5. **Typed Buffers & Boundary Parsing:**
+   - Use `i64_array([...])` / `f64_array([...])` for contiguous numeric arrays.
+   - Use `parse_json[User](raw_json)` for boundary JSON validation (`E009` on mismatch).
+   - Use `schema_of[User]()` to retrieve the generated JSON Schema dict.
+6. **Capabilities & Parallel Loops:**
+   - `@pure` rejects transitive side effects (`fs_read`, `fs_write`, `net`, `env`, `subprocess`, `ffi_ctypes`, `dynamic_exec`) at compile time (`E011`).
+   - `@allow("fs_read")` limits transitive effects to the listed capabilities (`E011`).
+   - `for i in par_range(n):` rejects shared mutations, aliased writes, and non-`@fast_math` float reductions (`E012`).
+
+## CLI Commands
+- `pys docs --llm` — print this reference.
+- `pys check <file> [--json] [--fix] [--stdin --as <path>] [--strict]` — static check with optional JSON diagnostics, auto-fix patches, or stdin checking.
+- `pys run <file> [--strict] [--embedded] [--sandbox --allow-read=... --allow-net]` — compile and run `.pys` or `.py`.
+- `pys test [path] [--json] [--fuzz]` — type-check and run `test_*.pys` / `test_*.py`, or run boundary fuzzing.
+- `pys explain <file> [--json]` — show execution tiers, inferred effects, marshaling warnings, and fallback reasons.
+- `pys inspect <file> --target py|cpp` — print generated Python or C++20 code.
+- `pys context <file[:symbol]> [--json]` — extract AST symbol slice, dependency signatures, and caller locations.
+- `pys schema <file> --target mcp|openai|gemini` — emit JSON Schemas for interfaces and functions.
+- `pys emit-py <file> [--out-dir <dir>]` — export standalone `.py` and `.pyi` files.
+- `pys fmt <file> [--check]` — format `.pys` / `.py` files.
+- `pys add <pkg...>` — install packages into `.venv` via `uv` or `pip`.
+- `pys build <file> -o <out> [--target-cpu=portable|native]` — build a self-contained executable.
+- `pys init [dir]` — scaffold `pys.toml`, `.vscode/settings.json`, `.mcp.json`, and `AGENTS.md`.
+- `pys mcp` / `pys lsp` — start stdio MCP or LSP servers.
+
+## Error Codes
+`E001` TypeMismatch · `E002` IncompatibleReassignment · `E003` MissingTypeAnnotation · `E004` InterfaceFieldError · `E005` UndefinedSymbol · `E006` ArityMismatch · `E007` InvalidSubscript · `E008` SyntaxError · `E009` RuntimeValidationError · `E010` ImportResolutionError · `E011` CapabilityViolation · `E012` ParallelSafetyError

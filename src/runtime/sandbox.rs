@@ -1,0 +1,336 @@
+use crate::backend_py::transformer::emit_runtime_python;
+use crate::diagnostics::{CheckReport, Severity};
+use crate::frontend::compile_source;
+use crate::project::config::{discover_project, resolve_python_interpreter};
+use crate::runtime::executor::{remap_traceback, ExecOutput};
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SandboxPolicy {
+    pub allow_read: Vec<PathBuf>,
+    pub allow_write: Vec<PathBuf>,
+    pub allow_net: bool,
+    pub allow_env: Vec<String>,
+    pub max_time_ms: u64,
+    pub max_mem_mb: u64,
+}
+
+impl Default for SandboxPolicy {
+    fn default() -> Self {
+        Self {
+            allow_read: Vec::new(),
+            allow_write: Vec::new(),
+            allow_net: false,
+            allow_env: Vec::new(),
+            max_time_ms: 5000,
+            max_mem_mb: 512,
+        }
+    }
+}
+
+/// Execute a `.pys` or `.py` file inside an isolated child sandbox:
+/// 1. Parent `pys` / `pys mcp` process is NEVER restricted (`restrict_self()` is ONLY called in child `pre_exec`),
+/// 2. `Command::env_clear()` scrubs all host secrets unless explicitly listed in `policy.allow_env`,
+/// 3. Linux Kernel Landlock LSM restricts filesystem reads/writes/execs to Python runtime + allowlists,
+/// 4. Linux Kernel Seccomp-BPF blocks `SYS_socket` (UDP, TCP, UNIX sockets) & `SYS_ptrace` when `!allow_net`,
+/// 5. POSIX `setrlimit` caps CPU seconds & address space, and Python `sys.addaudithook` blocks `ctypes`/`cffi`.
+pub fn execute_in_sandbox(
+    file: &Path,
+    args: &[String],
+    policy: &SandboxPolicy,
+    force_strict: bool,
+) -> Result<ExecOutput> {
+    let source = std::fs::read_to_string(file)
+        .with_context(|| format!("Failed to read '{}'", file.display()))?;
+    let compiled = compile_source(file, &source, force_strict);
+
+    if compiled
+        .diagnostics
+        .iter()
+        .any(|d| d.severity == Severity::Error)
+    {
+        let report = CheckReport::new(file.display().to_string(), compiled.diagnostics);
+        return Ok(ExecOutput {
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: report.format_human(Some(&source)),
+        });
+    }
+
+    let (project_root, _) = discover_project(file);
+    let python_bin = resolve_python_interpreter(&project_root);
+    let hir = compiled.hir.expect("HIR exists");
+    let transformed = emit_runtime_python(&hir, &source, &compiled.lowered_parse_source);
+
+    // Write script to an isolated per-invocation temp directory
+    let nonce = format!(
+        "pys_sbx_{}_{}",
+        std::process::id(),
+        &hir.hashes.source_sha256[..10]
+    );
+    let sbx_dir = std::env::temp_dir().join(&nonce);
+    std::fs::create_dir_all(&sbx_dir)?;
+    let script_path = sbx_dir.join("entry.py");
+
+    // Layer-2 application-level audit hook blocking ctypes/cffi/dlopen inside Python
+    let audit_prelude = r#"import sys as _pys_sys
+def _pys_sandbox_audit(event, args):
+    if event in ("ctypes.dlopen", "ctypes.dlsym", "ctypes.set_errno", "ctypes.call_function", "os.system", "subprocess.Popen"):
+        raise PermissionError(f"E011 CapabilityViolation: blocked by pys sandbox ({event})")
+    if event == "import" and args and str(args[0]).split(".")[0] in ("ctypes", "_ctypes", "cffi"):
+        raise PermissionError(f"E011 CapabilityViolation: blocked FFI import '{args[0]}' in sandbox")
+_pys_sys.addaudithook(_pys_sandbox_audit)
+"#;
+    let body_without_future = transformed
+        .python_source
+        .strip_prefix("from __future__ import annotations\n")
+        .unwrap_or(&transformed.python_source);
+    let full_script = format!(
+        "from __future__ import annotations\n{}{}",
+        audit_prelude, body_without_future
+    );
+    std::fs::write(&script_path, &full_script)?;
+
+    let mut cmd = Command::new(&python_bin);
+    cmd.arg("-I") // Isolated mode: ignores user site-packages and PYTHONPATH env
+        .arg(&script_path)
+        .args(args);
+
+    // Scrub ALL host environment variables (prevents stealing OPENAI_API_KEY / AWS keys!)
+    cmd.env_clear();
+    cmd.env("LANG", "C.UTF-8");
+    cmd.env("PYTHONUTF8", "1");
+    for key in &policy.allow_env {
+        if let Ok(val) = std::env::var(key) {
+            cmd.env(key, val);
+        }
+    }
+
+    // Install kernel-level Landlock + Seccomp-BPF + rlimit ONLY in the forked child before exec!
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        let policy_clone = policy.clone();
+        let sbx_dir_clone = sbx_dir.clone();
+        let py_bin_resolved = resolve_executable_path(&python_bin);
+        unsafe {
+            cmd.pre_exec(move || {
+                apply_linux_child_sandbox(&policy_clone, &sbx_dir_clone, &py_bin_resolved)
+            });
+        }
+    }
+
+    let output = cmd
+        .output()
+        .with_context(|| format!("Failed to launch sandboxed '{}'", python_bin.display()))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let raw_stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    let stderr = remap_traceback(
+        &raw_stderr,
+        &script_path.display().to_string(),
+        &file.display().to_string(),
+        &transformed.source_map,
+    );
+    let _ = std::fs::remove_dir_all(&sbx_dir);
+
+    Ok(ExecOutput {
+        exit_code: output.status.code().unwrap_or(1),
+        stdout,
+        stderr,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn resolve_executable_path(bin: &Path) -> PathBuf {
+    if bin.is_absolute() {
+        return std::fs::canonicalize(bin).unwrap_or_else(|_| bin.to_path_buf());
+    }
+    if let Ok(path_env) = std::env::var("PATH") {
+        for dir in path_env.split(':') {
+            let cand = Path::new(dir).join(bin);
+            if cand.is_file() {
+                return std::fs::canonicalize(&cand).unwrap_or(cand);
+            }
+        }
+    }
+    PathBuf::from("/usr/bin/python3")
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_child_sandbox(
+    policy: &SandboxPolicy,
+    sbx_dir: &Path,
+    python_exec: &Path,
+) -> std::io::Result<()> {
+    use landlock::{
+        Access, AccessFs, AccessNet, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr,
+        ABI,
+    };
+
+    // 1. POSIX rlimit: CPU time & virtual memory cap
+    let cpu_secs = ((policy.max_time_ms + 999) / 1000).max(1);
+    let cpu_lim = libc::rlimit {
+        rlim_cur: cpu_secs,
+        rlim_max: cpu_secs + 1,
+    };
+    unsafe {
+        libc::setrlimit(libc::RLIMIT_CPU, &cpu_lim);
+        if policy.max_mem_mb > 0 {
+            let mem_bytes = policy.max_mem_mb.saturating_mul(1024 * 1024);
+            let mem_lim = libc::rlimit {
+                rlim_cur: mem_bytes,
+                rlim_max: mem_bytes,
+            };
+            libc::setrlimit(libc::RLIMIT_AS, &mem_lim);
+        }
+    }
+
+    // 2. Linux Kernel Landlock LSM (FS + TCP)
+    let abi = ABI::V5;
+    let mut ruleset_builder = Ruleset::default()
+        .handle_access(AccessFs::from_all(abi))
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+    if !policy.allow_net {
+        ruleset_builder = ruleset_builder
+            .handle_access(AccessNet::from_all(abi))
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+    }
+
+    let mut ruleset = ruleset_builder
+        .create()
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+
+    // Minimal read-only runtime paths required for CPython dynamic linking & stdlib
+    let ro_access = AccessFs::ReadFile | AccessFs::ReadDir;
+    let rx_access = AccessFs::ReadFile | AccessFs::ReadDir | AccessFs::Execute;
+
+    // Allow executing ONLY the Python interpreter binary and shared libraries
+    for exec_path in [python_exec, Path::new("/lib"), Path::new("/lib64"), Path::new("/usr/lib")] {
+        if let Ok(fd) = PathFd::new(exec_path) {
+            ruleset = ruleset
+                .add_rule(PathBeneath::new(fd, rx_access))
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+        }
+    }
+    for ro_path in [
+        Path::new("/usr/bin"),
+        Path::new("/usr/share"),
+        Path::new("/etc/ld.so.cache"),
+        Path::new("/etc/alternatives"),
+        Path::new("/dev/null"),
+        Path::new("/dev/urandom"),
+        sbx_dir,
+    ] {
+        if let Ok(fd) = PathFd::new(ro_path) {
+            ruleset = ruleset
+                .add_rule(PathBeneath::new(fd, ro_access))
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+        }
+    }
+    for p in &policy.allow_read {
+        if let Ok(fd) = PathFd::new(p) {
+            ruleset = ruleset
+                .add_rule(PathBeneath::new(fd, ro_access))
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+        }
+    }
+    let rw_access = AccessFs::from_all(abi) & !AccessFs::Execute;
+    for p in &policy.allow_write {
+        if let Ok(fd) = PathFd::new(p) {
+            ruleset = ruleset
+                .add_rule(PathBeneath::new(fd, rw_access))
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+        }
+    }
+
+    ruleset
+        .restrict_self()
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+
+    // 3. Unprivileged Linux Seccomp-BPF blocking UDP/TCP/UNIX `SYS_socket` & `SYS_ptrace`
+    // (Closes the Landlock UDP & UNIX socket exfiltration hole without needing user namespaces!)
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    if !policy.allow_net {
+        install_seccomp_block_sockets()?;
+    }
+
+    Ok(())
+}
+
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn install_seccomp_block_sockets() -> std::io::Result<()> {
+    #[repr(C)]
+    struct SockFilter {
+        code: u16,
+        jt: u8,
+        jf: u8,
+        k: u32,
+    }
+    #[repr(C)]
+    struct SockFprog {
+        len: u16,
+        filter: *const SockFilter,
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    const AUDIT_ARCH: u32 = 0xC000_003E;
+    #[cfg(target_arch = "aarch64")]
+    const AUDIT_ARCH: u32 = 0xC000_00B7;
+
+    #[cfg(target_arch = "x86_64")]
+    const SYS_SOCKET: u32 = 41;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_SOCKET: u32 = 198;
+
+    #[cfg(target_arch = "x86_64")]
+    const SYS_PTRACE: u32 = 101;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_PTRACE: u32 = 117;
+
+    const BPF_LD: u16 = 0x00;
+    const BPF_W: u16 = 0x00;
+    const BPF_ABS: u16 = 0x20;
+    const BPF_JMP: u16 = 0x05;
+    const BPF_JEQ: u16 = 0x10;
+    const BPF_K: u16 = 0x00;
+    const BPF_RET: u16 = 0x06;
+    const SECCOMP_RET_KILL_PROCESS: u32 = 0x8000_0000;
+    const SECCOMP_RET_ALLOW: u32 = 0x7FFF_0000;
+    const SECCOMP_RET_ERRNO: u32 = 0x0005_0000;
+    const EPERM: u32 = 1;
+
+    let filter = [
+        // Load arch (offset 4 in seccomp_data)
+        SockFilter { code: BPF_LD | BPF_W | BPF_ABS, jt: 0, jf: 0, k: 4 },
+        SockFilter { code: BPF_JMP | BPF_JEQ | BPF_K, jt: 1, jf: 0, k: AUDIT_ARCH },
+        SockFilter { code: BPF_RET | BPF_K, jt: 0, jf: 0, k: SECCOMP_RET_KILL_PROCESS },
+        // Load syscall nr (offset 0 in seccomp_data)
+        SockFilter { code: BPF_LD | BPF_W | BPF_ABS, jt: 0, jf: 0, k: 0 },
+        SockFilter { code: BPF_JMP | BPF_JEQ | BPF_K, jt: 2, jf: 0, k: SYS_SOCKET },
+        SockFilter { code: BPF_JMP | BPF_JEQ | BPF_K, jt: 1, jf: 0, k: SYS_PTRACE },
+        SockFilter { code: BPF_RET | BPF_K, jt: 0, jf: 0, k: SECCOMP_RET_ALLOW },
+        SockFilter { code: BPF_RET | BPF_K, jt: 0, jf: 0, k: SECCOMP_RET_ERRNO | EPERM },
+    ];
+    let prog = SockFprog {
+        len: filter.len() as u16,
+        filter: filter.as_ptr(),
+    };
+    unsafe {
+        if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if libc::prctl(
+            libc::PR_SET_SECCOMP,
+            libc::SECCOMP_MODE_FILTER,
+            &prog as *const SockFprog,
+        ) != 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}

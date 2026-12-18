@@ -1,0 +1,924 @@
+use crate::codegen::abi::{NativeFuncSpec, NativeParam, NativeType, CPP_PREAMBLE};
+use crate::frontend::parser::parse_module_py314;
+use crate::frontend::types::{ObjectShape, PysType};
+use crate::ir::analysis::{ExecTier, RegionAnalysis};
+use crate::ir::hir::HirModule;
+use crate::source_map::SourceMap;
+use ruff_python_ast::{self as ast, BoolOp, CmpOp, Expr, Operator, Stmt, UnaryOp};
+use ruff_text_size::Ranged;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+#[derive(Debug, Clone)]
+pub struct GeneratedCppRegion {
+    pub spec: NativeFuncSpec,
+    pub cpp_source: String,
+}
+
+fn pys_to_native_type(ty: &PysType) -> Option<NativeType> {
+    match ty {
+        PysType::Int => Some(NativeType::I64),
+        PysType::Float => Some(NativeType::F64),
+        PysType::Bool => Some(NativeType::Bool),
+        PysType::NoneType => Some(NativeType::Void),
+        PysType::Str => Some(NativeType::StrView),
+        PysType::I64Array => Some(NativeType::SliceI64),
+        PysType::F64Array => Some(NativeType::SliceF64),
+        PysType::Object(shape) if shape.is_all_native_scalars() => {
+            Some(NativeType::Struct(shape.clone()))
+        }
+        PysType::List(inner) => match inner.as_ref() {
+            PysType::Object(shape) if shape.is_all_native_scalars() => {
+                Some(NativeType::SliceStruct(shape.clone()))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn c_type_name(ty: &NativeType) -> String {
+    match ty {
+        NativeType::I64 => "int64_t".to_string(),
+        NativeType::F64 => "double".to_string(),
+        NativeType::Bool => "bool".to_string(),
+        NativeType::Void => "void".to_string(),
+        NativeType::StrView => "PysStrView".to_string(),
+        NativeType::SliceI64 => "PysSliceI64".to_string(),
+        NativeType::SliceF64 => "PysSliceF64".to_string(),
+        NativeType::Struct(s) | NativeType::StructVal(s) => format!("PysStruct_{}", s.name),
+        NativeType::SliceStruct(s) => format!("PysSliceStruct_{}", s.name),
+    }
+}
+
+fn emit_struct_def(shape: &ObjectShape) -> String {
+    let mut out = format!("extern \"C\" struct PysStruct_{} {{\n", shape.name);
+    for f in &shape.fields {
+        let ct = match f.ty {
+            PysType::Int => "int64_t",
+            PysType::Float => "double",
+            PysType::Bool => "bool",
+            _ => "int64_t",
+        };
+        out.push_str(&format!("    {} {};\n", ct, f.name));
+    }
+    out.push_str("};\n");
+    out.push_str(&format!(
+        "extern \"C\" struct PysSliceStruct_{n} {{\n    PysStruct_{n}* data;\n    size_t len;\n}};\n",
+        n = shape.name
+    ));
+    out
+}
+
+/// Generate standalone, headerless C++20 `extern "C"` regions for every native-eligible function:
+/// - Whole-call-graph lowering: inlines called pure helper functions as `static inline` inside the same unit,
+/// - Real multi-core `std::thread` chunking for `par_range(n)` when `n >= 16384`,
+/// - Per-region independent SHA-256 so editing `main()` never triggers recompilation.
+pub fn generate_cpp_regions(
+    hir: &HirModule,
+    analysis: &RegionAnalysis,
+    original_source: &str,
+    lowered_parse_source: &str,
+) -> Vec<GeneratedCppRegion> {
+    let Ok(parsed) = parse_module_py314(lowered_parse_source, original_source) else {
+        return Vec::new();
+    };
+    let sm = SourceMap::from_source(original_source);
+    let mut regions = Vec::new();
+
+    // Index all AST functions by name for whole-call-graph `static inline` helper emission
+    let mut ast_fns: HashMap<String, &ast::StmtFunctionDef> = HashMap::new();
+    for s in &parsed.module.body {
+        if let Stmt::FunctionDef(f) = s {
+            ast_fns.insert(f.name.to_string(), f);
+        }
+    }
+
+    for rinfo in &analysis.functions {
+        if !matches!(rinfo.tier, ExecTier::NativeScalar | ExecTier::NativeSimdNogil) {
+            continue;
+        }
+        let Some(hf) = hir.get_function(&rinfo.name) else {
+            continue;
+        };
+        let Some(&ast_fn) = ast_fns.get(&rinfo.name) else {
+            continue;
+        };
+
+        let mut params = Vec::new();
+        let mut ok = true;
+        let mut structs: BTreeMap<String, ObjectShape> = BTreeMap::new();
+        for p in &hf.sig.params {
+            if let Some(nt) = pys_to_native_type(&p.ty) {
+                if let NativeType::Struct(ref sh)
+                | NativeType::StructVal(ref sh)
+                | NativeType::SliceStruct(ref sh) = nt
+                {
+                    structs.insert(sh.name.clone(), sh.clone());
+                }
+                params.push(NativeParam {
+                    name: p.name.clone(),
+                    ty: nt,
+                });
+            } else {
+                ok = false;
+                break;
+            }
+        }
+        let Some(ret_ty) = pys_to_native_type(&hf.sig.return_type) else {
+            continue;
+        };
+        if let NativeType::Struct(ref sh) = ret_ty {
+            structs.insert(sh.name.clone(), sh.clone());
+        }
+        if !ok {
+            continue;
+        }
+
+        // Collect transitive pure helper callees to emit as `static inline` C++20 functions
+        let mut helper_names: Vec<String> = Vec::new();
+        let mut visited: BTreeSet<String> = BTreeSet::new();
+        visited.insert(hf.name.clone());
+        let mut queue: Vec<String> = hf.callees.iter().cloned().collect();
+        while let Some(cname) = queue.pop() {
+            if !visited.insert(cname.clone()) {
+                continue;
+            }
+            if let Some(chf) = hir.get_function(&cname) {
+                if ast_fns.contains_key(&cname) {
+                    helper_names.push(cname.clone());
+                    for sub in &chf.callees {
+                        if !visited.contains(sub) {
+                            queue.push(sub.clone());
+                        }
+                    }
+                }
+            }
+        }
+        // Emit deepest callees first
+        helper_names.reverse();
+
+        let mut inlined_helpers: HashMap<String, (Vec<NativeType>, NativeType)> = HashMap::new();
+        let mut helper_cpp = String::new();
+
+        for hname in &helper_names {
+            let Some(chf) = hir.get_function(hname) else {
+                continue;
+            };
+            let Some(&cast_fn) = ast_fns.get(hname) else {
+                continue;
+            };
+            let mut hparams = Vec::new();
+            let mut hparam_tys = Vec::new();
+            let mut hok = true;
+            for p in &chf.sig.params {
+                if let Some(nt) = pys_to_native_type(&p.ty) {
+                    if let NativeType::Struct(ref sh) = nt {
+                        structs.insert(sh.name.clone(), sh.clone());
+                    }
+                    hparam_tys.push(nt.clone());
+                    hparams.push(NativeParam {
+                        name: p.name.clone(),
+                        ty: nt,
+                    });
+                } else {
+                    hok = false;
+                    break;
+                }
+            }
+            let Some(hret) = pys_to_native_type(&chf.sig.return_type) else {
+                continue;
+            };
+            if !hok {
+                continue;
+            }
+            let mut hctx = FnCppEmitter {
+                source: original_source,
+                sm: &sm,
+                vars: HashMap::new(),
+                ret_ty: hret.clone(),
+                inlined_helpers: &inlined_helpers,
+                ok: true,
+                trap_var: "_pys_trap",
+            };
+            for p in &hparams {
+                hctx.vars.insert(p.name.clone(), p.ty.clone());
+            }
+            let mut hbody = String::new();
+            for s in &cast_fn.body {
+                hctx.emit_stmt(s, 1, &mut hbody);
+                if !hctx.ok {
+                    break;
+                }
+            }
+            if hctx.ok {
+                let mut hc_params: Vec<String> = hparams
+                    .iter()
+                    .map(|p| match &p.ty {
+                        NativeType::Struct(_) => format!("const {}* {}", c_type_name(&p.ty), p.name),
+                        _ => format!("{} {}", c_type_name(&p.ty), p.name),
+                    })
+                    .collect();
+                hc_params.push("PysTrapInfo* _pys_trap".to_string());
+                helper_cpp.push_str(&format!(
+                    "\nstatic inline {} pys_helper_{}({}) {{\n{}",
+                    c_type_name(&hret),
+                    hname,
+                    hc_params.join(", "),
+                    hbody
+                ));
+                if hret != NativeType::Void {
+                    helper_cpp.push_str(&format!("    return {}{{}};\n", c_type_name(&hret)));
+                }
+                helper_cpp.push_str("}\n");
+                inlined_helpers.insert(hname.clone(), (hparam_tys, hret));
+            }
+        }
+
+        let c_symbol = format!("pys_native_{}", hf.name);
+        let mut ctx = FnCppEmitter {
+            source: original_source,
+            sm: &sm,
+            vars: HashMap::new(),
+            ret_ty: ret_ty.clone(),
+            inlined_helpers: &inlined_helpers,
+            ok: true,
+            trap_var: "_pys_trap",
+        };
+        for p in &params {
+            ctx.vars.insert(p.name.clone(), p.ty.clone());
+        }
+
+        let mut body_code = String::new();
+        for stmt in &ast_fn.body {
+            ctx.emit_stmt(stmt, 1, &mut body_code);
+            if !ctx.ok {
+                break;
+            }
+        }
+        if !ctx.ok {
+            continue;
+        }
+
+        let mut cpp = String::from(CPP_PREAMBLE);
+        cpp.push('\n');
+        for sh in structs.values() {
+            cpp.push_str(&emit_struct_def(sh));
+        }
+        cpp.push_str(&helper_cpp);
+
+        let mut c_params: Vec<String> = params
+            .iter()
+            .map(|p| match &p.ty {
+                NativeType::Struct(_) => format!("const {}* {}", c_type_name(&p.ty), p.name),
+                _ => format!("{} {}", c_type_name(&p.ty), p.name),
+            })
+            .collect();
+        c_params.push("PysTrapInfo* _pys_trap".to_string());
+
+        cpp.push_str(&format!(
+            "\nextern \"C\" {} {}({}) {{\n",
+            c_type_name(&ret_ty),
+            c_symbol,
+            c_params.join(", ")
+        ));
+        cpp.push_str(&body_code);
+        if ret_ty != NativeType::Void {
+            cpp.push_str(&format!("    return {}{{}};\n", c_type_name(&ret_ty)));
+        }
+        cpp.push_str("}\n");
+
+        regions.push(GeneratedCppRegion {
+            spec: NativeFuncSpec {
+                py_name: hf.name.clone(),
+                c_symbol,
+                params,
+                ret: ret_ty,
+                region_sha256: rinfo.region_sha256.clone(),
+                fast_math: hf.is_fast_math,
+            },
+            cpp_source: cpp,
+        });
+    }
+
+    regions
+}
+
+struct FnCppEmitter<'a> {
+    source: &'a str,
+    sm: &'a SourceMap,
+    vars: HashMap<String, NativeType>,
+    ret_ty: NativeType,
+    inlined_helpers: &'a HashMap<String, (Vec<NativeType>, NativeType)>,
+    ok: bool,
+    trap_var: &'static str,
+}
+
+impl<'a> FnCppEmitter<'a> {
+    fn pos(&self, range: ruff_text_size::TextRange) -> (u32, u32) {
+        let p = self.sm.byte_to_pos(self.source, usize::from(range.start()));
+        (p.line as u32, p.column as u32)
+    }
+
+    fn trap_ret(&self) -> &'static str {
+        if self.trap_var != "_pys_trap" {
+            // Inside a parallel worker lambda returning void
+            "return;"
+        } else if self.ret_ty == NativeType::Void {
+            "return;"
+        } else {
+            "return {};"
+        }
+    }
+
+    fn emit_stmt(&mut self, stmt: &Stmt, indent: usize, out: &mut String) {
+        let pad = "    ".repeat(indent);
+        let tv = self.trap_var;
+        match stmt {
+            Stmt::Pass(_) => {}
+            Stmt::Expr(e) => {
+                if matches!(e.value.as_ref(), Expr::StringLiteral(_)) {
+                    return;
+                }
+                let Some((code, _)) = self.emit_expr(&e.value) else {
+                    self.ok = false;
+                    return;
+                };
+                out.push_str(&format!("{pad}(void)({code});\n"));
+            }
+            Stmt::Return(r) => {
+                if let Some(v) = &r.value {
+                    let Some((code, _)) = self.emit_expr(v) else {
+                        self.ok = false;
+                        return;
+                    };
+                    out.push_str(&format!(
+                        "{pad}auto _ret_val = ({code});\n{pad}if ({tv}->status != PYS_OK) {}\n{pad}return _ret_val;\n",
+                        self.trap_ret()
+                    ));
+                } else {
+                    out.push_str(&format!("{pad}return;\n"));
+                }
+            }
+            Stmt::Assign(a) => {
+                if a.targets.len() != 1 {
+                    self.ok = false;
+                    return;
+                }
+                let Some((val_code, val_ty)) = self.emit_expr(&a.value) else {
+                    self.ok = false;
+                    return;
+                };
+                match &a.targets[0] {
+                    Expr::Name(n) => {
+                        let name = n.id.to_string();
+                        if self.vars.contains_key(&name) {
+                            out.push_str(&format!(
+                                "{pad}{name} = ({val_code});\n{pad}if ({tv}->status != PYS_OK) {}\n",
+                                self.trap_ret()
+                            ));
+                        } else {
+                            let ct = c_type_name(&val_ty);
+                            self.vars.insert(name.clone(), val_ty);
+                            out.push_str(&format!(
+                                "{pad}{ct} {name} = ({val_code});\n{pad}if ({tv}->status != PYS_OK) {}\n",
+                                self.trap_ret()
+                            ));
+                        }
+                    }
+                    Expr::Subscript(s) => {
+                        if let Expr::Name(arr) = s.value.as_ref() {
+                            let Some((idx_code, _)) = self.emit_expr(&s.slice) else {
+                                self.ok = false;
+                                return;
+                            };
+                            let (line, col) = self.pos(s.range());
+                            let arr_name = arr.id.as_str();
+                            out.push_str(&format!(
+                                "{pad}{{\n{pad}    size_t _idx = pys_bounds_idx({idx_code}, {arr_name}.len, {tv}, {line}, {col});\n{pad}    if ({tv}->status != PYS_OK) {}\n{pad}    {arr_name}.data[_idx] = ({val_code});\n{pad}}}\n",
+                                self.trap_ret()
+                            ));
+                        } else {
+                            self.ok = false;
+                        }
+                    }
+                    _ => {
+                        self.ok = false;
+                    }
+                }
+            }
+            Stmt::AnnAssign(aa) => {
+                let Some(val) = &aa.value else {
+                    self.ok = false;
+                    return;
+                };
+                let Some((val_code, val_ty)) = self.emit_expr(val) else {
+                    self.ok = false;
+                    return;
+                };
+                if let Expr::Name(n) = aa.target.as_ref() {
+                    let name = n.id.to_string();
+                    let ct = c_type_name(&val_ty);
+                    self.vars.insert(name.clone(), val_ty);
+                    out.push_str(&format!(
+                        "{pad}{ct} {name} = ({val_code});\n{pad}if ({tv}->status != PYS_OK) {}\n",
+                        self.trap_ret()
+                    ));
+                } else {
+                    self.ok = false;
+                }
+            }
+            Stmt::AugAssign(aa) => {
+                if let Expr::Name(n) = aa.target.as_ref() {
+                    let name = n.id.as_str();
+                    let Some(lhs_ty) = self.vars.get(name).cloned() else {
+                        self.ok = false;
+                        return;
+                    };
+                    let Some((rhs_code, rhs_ty)) = self.emit_expr(&aa.value) else {
+                        self.ok = false;
+                        return;
+                    };
+                    let (line, col) = self.pos(aa.range());
+                    let Some((expr_code, _)) =
+                        self.emit_binop_code(name, &lhs_ty, aa.op, &rhs_code, &rhs_ty, line, col)
+                    else {
+                        self.ok = false;
+                        return;
+                    };
+                    out.push_str(&format!(
+                        "{pad}{name} = ({expr_code});\n{pad}if ({tv}->status != PYS_OK) {}\n",
+                        self.trap_ret()
+                    ));
+                } else {
+                    self.ok = false;
+                }
+            }
+            Stmt::If(if_stmt) => {
+                let Some((cond, _)) = self.emit_expr(&if_stmt.test) else {
+                    self.ok = false;
+                    return;
+                };
+                out.push_str(&format!("{pad}if ({cond}) {{\n"));
+                for s in &if_stmt.body {
+                    self.emit_stmt(s, indent + 1, out);
+                }
+                out.push_str(&format!("{pad}}}"));
+                for clause in &if_stmt.elif_else_clauses {
+                    if let Some(t) = &clause.test {
+                        let Some((c2, _)) = self.emit_expr(t) else {
+                            self.ok = false;
+                            return;
+                        };
+                        out.push_str(&format!(" else if ({c2}) {{\n"));
+                    } else {
+                        out.push_str(" else {\n");
+                    }
+                    for s in &clause.body {
+                        self.emit_stmt(s, indent + 1, out);
+                    }
+                    out.push_str(&format!("{pad}}}"));
+                }
+                out.push('\n');
+            }
+            Stmt::While(w) => {
+                let Some((cond, _)) = self.emit_expr(&w.test) else {
+                    self.ok = false;
+                    return;
+                };
+                out.push_str(&format!("{pad}while ({cond}) {{\n"));
+                for s in &w.body {
+                    self.emit_stmt(s, indent + 1, out);
+                }
+                out.push_str(&format!("{pad}}}\n"));
+            }
+            Stmt::For(f) => {
+                let Expr::Name(iter_var) = f.target.as_ref() else {
+                    self.ok = false;
+                    return;
+                };
+                let Expr::Call(call) = f.iter.as_ref() else {
+                    self.ok = false;
+                    return;
+                };
+                let Expr::Name(fn_n) = call.func.as_ref() else {
+                    self.ok = false;
+                    return;
+                };
+                let is_par = fn_n.id.as_str() == "par_range";
+                if fn_n.id.as_str() != "range" && !is_par {
+                    self.ok = false;
+                    return;
+                }
+                let (start_code, stop_code, step_code) = match call.arguments.args.len() {
+                    1 => {
+                        let Some((stop, _)) = self.emit_expr(&call.arguments.args[0]) else {
+                            self.ok = false;
+                            return;
+                        };
+                        ("int64_t(0)".to_string(), stop, "int64_t(1)".to_string())
+                    }
+                    2 => {
+                        let Some((st, _)) = self.emit_expr(&call.arguments.args[0]) else {
+                            self.ok = false;
+                            return;
+                        };
+                        let Some((sp, _)) = self.emit_expr(&call.arguments.args[1]) else {
+                            self.ok = false;
+                            return;
+                        };
+                        (st, sp, "int64_t(1)".to_string())
+                    }
+                    3 => {
+                        let Some((st, _)) = self.emit_expr(&call.arguments.args[0]) else {
+                            self.ok = false;
+                            return;
+                        };
+                        let Some((sp, _)) = self.emit_expr(&call.arguments.args[1]) else {
+                            self.ok = false;
+                            return;
+                        };
+                        let Some((step, _)) = self.emit_expr(&call.arguments.args[2]) else {
+                            self.ok = false;
+                            return;
+                        };
+                        (st, sp, step)
+                    }
+                    _ => {
+                        self.ok = false;
+                        return;
+                    }
+                };
+                let vname = iter_var.id.to_string();
+                self.vars.insert(vname.clone(), NativeType::I64);
+
+                // Real multi-core `std::thread` emission for 1-arg `par_range(n)` when `n >= 16384`!
+                if is_par && call.arguments.args.len() == 1 && self.trap_var == "_pys_trap" {
+                    // Check if body has a single outer `int64_t` `+=` reduction variable
+                    let outer_red: Option<String> = f.body.iter().find_map(|s| {
+                        if let Stmt::AugAssign(aa) = s {
+                            if aa.op == Operator::Add {
+                                if let Expr::Name(n) = aa.target.as_ref() {
+                                    if self.vars.get(n.id.as_str()) == Some(&NativeType::I64) {
+                                        return Some(n.id.to_string());
+                                    }
+                                }
+                            }
+                        }
+                        None
+                    });
+
+                    let mut seq_body = String::new();
+                    for s in &f.body {
+                        self.emit_stmt(s, indent + 2, &mut seq_body);
+                    }
+
+                    // Emit parallel worker body using `_local_trap` (and thread-local accumulator if reducing)
+                    let prev_tv = self.trap_var;
+                    self.trap_var = "_local_trap";
+                    let mut par_body = String::new();
+                    for s in &f.body {
+                        self.emit_stmt(s, indent + 4, &mut par_body);
+                    }
+                    self.trap_var = prev_tv;
+
+                    let (line, col) = self.pos(f.range());
+                    out.push_str(&format!("{pad}{{\n"));
+                    out.push_str(&format!("{pad}    int64_t _par_n = ({stop_code});\n"));
+                    out.push_str(&format!("{pad}    if (_par_n < 16384) {{\n"));
+                    out.push_str(&format!(
+                        "{pad}        for (int64_t {vname} = 0; {vname} < _par_n; ++{vname}) {{\n{seq_body}{pad}        }}\n"
+                    ));
+                    out.push_str(&format!("{pad}    }} else {{\n"));
+                    out.push_str(&format!(
+                        "{pad}        size_t _nthreads = std::min<size_t>(std::max<unsigned>(1u, std::thread::hardware_concurrency()), 16u);\n"
+                    ));
+                    out.push_str(&format!(
+                        "{pad}        std::vector<std::thread> _workers;\n{pad}        _workers.reserve(_nthreads);\n"
+                    ));
+                    out.push_str(&format!(
+                        "{pad}        std::vector<PysTrapInfo> _traps(_nthreads, PysTrapInfo{{0, 0, 0}});\n"
+                    ));
+                    if let Some(ref red_var) = outer_red {
+                        out.push_str(&format!(
+                            "{pad}        std::vector<int64_t> _partials(_nthreads, 0);\n"
+                        ));
+                        out.push_str(&format!(
+                            "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n"
+                        ));
+                        out.push_str(&format!(
+                            "{pad}            int64_t _c0 = (_par_n * static_cast<int64_t>(_t)) / static_cast<int64_t>(_nthreads);\n"
+                        ));
+                        out.push_str(&format!(
+                            "{pad}            int64_t _c1 = (_par_n * static_cast<int64_t>(_t + 1)) / static_cast<int64_t>(_nthreads);\n"
+                        ));
+                        out.push_str(&format!(
+                            "{pad}            _workers.emplace_back([&, _t, _c0, _c1]() {{\n"
+                        ));
+                        out.push_str(&format!(
+                            "{pad}                PysTrapInfo* _local_trap = &_traps[_t];\n"
+                        ));
+                        out.push_str(&format!(
+                            "{pad}                int64_t {red_var} = 0;\n"
+                        ));
+                        out.push_str(&format!(
+                            "{pad}                for (int64_t {vname} = _c0; {vname} < _c1; ++{vname}) {{\n{par_body}{pad}                }}\n"
+                        ));
+                        out.push_str(&format!(
+                            "{pad}                _partials[_t] = {red_var};\n"
+                        ));
+                        out.push_str(&format!("{pad}            }});\n"));
+                        out.push_str(&format!("{pad}        }}\n"));
+                        out.push_str(&format!("{pad}        for (auto& _w : _workers) _w.join();\n"));
+                        out.push_str(&format!(
+                            "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n{pad}            if (_traps[_t].status != PYS_OK) {{ *_pys_trap = _traps[_t]; {} }}\n{pad}            {red_var} = pys_add_i64({red_var}, _partials[_t], _pys_trap, {line}, {col});\n{pad}            if (_pys_trap->status != PYS_OK) {}\n{pad}        }}\n",
+                            self.trap_ret(),
+                            self.trap_ret()
+                        ));
+                    } else {
+                        out.push_str(&format!(
+                            "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n"
+                        ));
+                        out.push_str(&format!(
+                            "{pad}            int64_t _c0 = (_par_n * static_cast<int64_t>(_t)) / static_cast<int64_t>(_nthreads);\n"
+                        ));
+                        out.push_str(&format!(
+                            "{pad}            int64_t _c1 = (_par_n * static_cast<int64_t>(_t + 1)) / static_cast<int64_t>(_nthreads);\n"
+                        ));
+                        out.push_str(&format!(
+                            "{pad}            _workers.emplace_back([&, _t, _c0, _c1]() {{\n"
+                        ));
+                        out.push_str(&format!(
+                            "{pad}                PysTrapInfo* _local_trap = &_traps[_t];\n"
+                        ));
+                        out.push_str(&format!(
+                            "{pad}                for (int64_t {vname} = _c0; {vname} < _c1; ++{vname}) {{\n{par_body}{pad}                }}\n"
+                        ));
+                        out.push_str(&format!("{pad}            }});\n"));
+                        out.push_str(&format!("{pad}        }}\n"));
+                        out.push_str(&format!("{pad}        for (auto& _w : _workers) _w.join();\n"));
+                        out.push_str(&format!(
+                            "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{ if (_traps[_t].status != PYS_OK) {{ *_pys_trap = _traps[_t]; {} }} }}\n",
+                            self.trap_ret()
+                        ));
+                    }
+                    out.push_str(&format!("{pad}    }}\n{pad}}}\n"));
+                } else {
+                    out.push_str(&format!(
+                        "{pad}for (int64_t {vname} = ({start_code}), _end_{vname} = ({stop_code}), _step_{vname} = ({step_code}); _step_{vname} > 0 ? ({vname} < _end_{vname}) : ({vname} > _end_{vname}); {vname} += _step_{vname}) {{\n"
+                    ));
+                    for s in &f.body {
+                        self.emit_stmt(s, indent + 1, out);
+                    }
+                    out.push_str(&format!("{pad}}}\n"));
+                }
+            }
+            _ => {
+                self.ok = false;
+            }
+        }
+    }
+
+    fn emit_expr(&mut self, expr: &Expr) -> Option<(String, NativeType)> {
+        let (line, col) = self.pos(expr.range());
+        let tv = self.trap_var;
+        match expr {
+            Expr::NumberLiteral(n) => match &n.value {
+                ast::Number::Int(iv) => {
+                    let s = iv.to_string();
+                    if s.parse::<i64>().is_ok() {
+                        Some((format!("int64_t({s}LL)"), NativeType::I64))
+                    } else {
+                        Some((
+                            format!("(pys_set_trap({tv}, PYS_TRAP_OVERFLOW, {line}, {col}), int64_t(0))"),
+                            NativeType::I64,
+                        ))
+                    }
+                }
+                ast::Number::Float(fv) => Some((format!("double({fv:?})"), NativeType::F64)),
+                ast::Number::Complex { .. } => None,
+            },
+            Expr::BooleanLiteral(b) => Some((
+                if b.value { "true" } else { "false" }.to_string(),
+                NativeType::Bool,
+            )),
+            Expr::Name(n) => {
+                let ty = self.vars.get(n.id.as_str())?.clone();
+                Some((n.id.to_string(), ty))
+            }
+            Expr::UnaryOp(u) => {
+                let (inner, ty) = self.emit_expr(&u.operand)?;
+                match u.op {
+                    UnaryOp::USub => {
+                        if ty == NativeType::I64 {
+                            Some((
+                                format!("pys_sub_i64(0, ({inner}), {tv}, {line}, {col})"),
+                                NativeType::I64,
+                            ))
+                        } else {
+                            Some((format!("(-({inner}))"), ty))
+                        }
+                    }
+                    UnaryOp::UAdd => Some((format!("(+({inner}))"), ty)),
+                    UnaryOp::Not => Some((format!("(!({inner}))"), NativeType::Bool)),
+                    UnaryOp::Invert => Some((format!("(~({inner}))"), NativeType::I64)),
+                }
+            }
+            Expr::BinOp(b) => {
+                let (lc, lt) = self.emit_expr(&b.left)?;
+                let (rc, rt) = self.emit_expr(&b.right)?;
+                self.emit_binop_code(&lc, &lt, b.op, &rc, &rt, line, col)
+            }
+            Expr::BoolOp(b) => {
+                let op_str = match b.op {
+                    BoolOp::And => " && ",
+                    BoolOp::Or => " || ",
+                };
+                let mut parts = Vec::new();
+                for v in &b.values {
+                    let (c, _) = self.emit_expr(v)?;
+                    parts.push(format!("({c})"));
+                }
+                Some((parts.join(op_str), NativeType::Bool))
+            }
+            Expr::Compare(c) => {
+                if c.ops.len() != 1 || c.operands.len() != 2 {
+                    return None;
+                }
+                let (lc, _) = self.emit_expr(&c.operands[0])?;
+                let (rc, _) = self.emit_expr(&c.operands[1])?;
+                let op = match c.ops[0] {
+                    CmpOp::Eq => "==",
+                    CmpOp::NotEq => "!=",
+                    CmpOp::Lt => "<",
+                    CmpOp::LtE => "<=",
+                    CmpOp::Gt => ">",
+                    CmpOp::GtE => ">=",
+                    _ => return None,
+                };
+                Some((format!("(({lc}) {op} ({rc}))"), NativeType::Bool))
+            }
+            Expr::Subscript(s) => {
+                let (vc, vt) = self.emit_expr(&s.value)?;
+                match vt {
+                    NativeType::SliceI64 => {
+                        let (ic, _) = self.emit_expr(&s.slice)?;
+                        Some((
+                            format!("({vc}.data[pys_bounds_idx(({ic}), {vc}.len, {tv}, {line}, {col})])"),
+                            NativeType::I64,
+                        ))
+                    }
+                    NativeType::SliceF64 => {
+                        let (ic, _) = self.emit_expr(&s.slice)?;
+                        Some((
+                            format!("({vc}.data[pys_bounds_idx(({ic}), {vc}.len, {tv}, {line}, {col})])"),
+                            NativeType::F64,
+                        ))
+                    }
+                    NativeType::StrView => {
+                        let (ic, _) = self.emit_expr(&s.slice)?;
+                        Some((
+                            format!("static_cast<int64_t>(static_cast<unsigned char>({vc}.data[pys_bounds_idx(({ic}), {vc}.len, {tv}, {line}, {col})]))"),
+                            NativeType::I64,
+                        ))
+                    }
+                    NativeType::Struct(shape) => {
+                        if let Expr::StringLiteral(sl) = s.slice.as_ref() {
+                            let fname = sl.value.to_str();
+                            let field = shape.get_field(fname)?;
+                            let fnt = pys_to_native_type(&field.ty)?;
+                            Some((format!("({vc}->{fname})"), fnt))
+                        } else {
+                            None
+                        }
+                    }
+                    NativeType::StructVal(shape) => {
+                        if let Expr::StringLiteral(sl) = s.slice.as_ref() {
+                            let fname = sl.value.to_str();
+                            let field = shape.get_field(fname)?;
+                            let fnt = pys_to_native_type(&field.ty)?;
+                            Some((format!("({vc}.{fname})"), fnt))
+                        } else {
+                            None
+                        }
+                    }
+                    NativeType::SliceStruct(shape) => {
+                        let (ic, _) = self.emit_expr(&s.slice)?;
+                        Some((
+                            format!("({vc}.data[pys_bounds_idx(({ic}), {vc}.len, {tv}, {line}, {col})])"),
+                            NativeType::StructVal(shape),
+                        ))
+                    }
+                    _ => None,
+                }
+            }
+            Expr::Call(c) => {
+                let Expr::Name(fn_n) = c.func.as_ref() else {
+                    return None;
+                };
+                // Whole-call-graph `static inline` helper call!
+                if let Some((_ptys, ret_ty)) = self.inlined_helpers.get(fn_n.id.as_str()) {
+                    let mut cargs = Vec::new();
+                    for a in &c.arguments.args {
+                        let (ac, _) = self.emit_expr(a)?;
+                        cargs.push(ac);
+                    }
+                    cargs.push(tv.to_string());
+                    return Some((
+                        format!("pys_helper_{}({})", fn_n.id, cargs.join(", ")),
+                        ret_ty.clone(),
+                    ));
+                }
+                match fn_n.id.as_str() {
+                    "len" if c.arguments.args.len() == 1 => {
+                        let (ac, at) = self.emit_expr(&c.arguments.args[0])?;
+                        if matches!(
+                            at,
+                            NativeType::SliceI64
+                                | NativeType::SliceF64
+                                | NativeType::StrView
+                                | NativeType::SliceStruct(_)
+                        ) {
+                            Some((format!("static_cast<int64_t>({ac}.len)"), NativeType::I64))
+                        } else {
+                            None
+                        }
+                    }
+                    "abs" if c.arguments.args.len() == 1 => {
+                        let (ac, at) = self.emit_expr(&c.arguments.args[0])?;
+                        if at == NativeType::F64 {
+                            Some((format!("std::fabs({ac})"), NativeType::F64))
+                        } else {
+                            Some((format!("std::llabs({ac})"), NativeType::I64))
+                        }
+                    }
+                    "round" if c.arguments.args.len() == 1 => {
+                        let (ac, _) = self.emit_expr(&c.arguments.args[0])?;
+                        Some((
+                            format!("pys_round_f64(static_cast<double>({ac}), {tv}, {line}, {col})"),
+                            NativeType::I64,
+                        ))
+                    }
+                    "float" if c.arguments.args.len() == 1 => {
+                        let (ac, _) = self.emit_expr(&c.arguments.args[0])?;
+                        Some((format!("static_cast<double>({ac})"), NativeType::F64))
+                    }
+                    "int" | "ord" if c.arguments.args.len() == 1 => {
+                        let (ac, _) = self.emit_expr(&c.arguments.args[0])?;
+                        Some((format!("static_cast<int64_t>({ac})"), NativeType::I64))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn emit_binop_code(
+        &self,
+        lc: &str,
+        lt: &NativeType,
+        op: Operator,
+        rc: &str,
+        rt: &NativeType,
+        line: u32,
+        col: u32,
+    ) -> Option<(String, NativeType)> {
+        let tv = self.trap_var;
+        let is_float = *lt == NativeType::F64 || *rt == NativeType::F64 || op == Operator::Div;
+        if is_float {
+            let l = format!("static_cast<double>({lc})");
+            let r = format!("static_cast<double>({rc})");
+            let code = match op {
+                Operator::Add => format!("({l} + {r})"),
+                Operator::Sub => format!("({l} - {r})"),
+                Operator::Mult => format!("({l} * {r})"),
+                Operator::Div => format!("pys_div_f64({l}, {r}, {tv}, {line}, {col})"),
+                Operator::FloorDiv => {
+                    format!("std::floor(pys_div_f64({l}, {r}, {tv}, {line}, {col}))")
+                }
+                Operator::Pow => format!("std::pow({l}, {r})"),
+                _ => return None,
+            };
+            Some((code, NativeType::F64))
+        } else {
+            let code = match op {
+                Operator::Add => format!("pys_add_i64({lc}, {rc}, {tv}, {line}, {col})"),
+                Operator::Sub => format!("pys_sub_i64({lc}, {rc}, {tv}, {line}, {col})"),
+                Operator::Mult => format!("pys_mul_i64({lc}, {rc}, {tv}, {line}, {col})"),
+                Operator::FloorDiv => {
+                    format!("pys_floordiv_i64({lc}, {rc}, {tv}, {line}, {col})")
+                }
+                Operator::Mod => format!("pys_pymod_i64({lc}, {rc}, {tv}, {line}, {col})"),
+                Operator::LShift => format!("pys_shl_i64({lc}, {rc}, {tv}, {line}, {col})"),
+                Operator::RShift => format!("pys_shr_i64({lc}, {rc}, {tv}, {line}, {col})"),
+                Operator::Pow => format!("pys_pow_i64({lc}, {rc}, {tv}, {line}, {col})"),
+                Operator::BitAnd => format!("(({lc}) & ({rc}))"),
+                Operator::BitOr => format!("(({lc}) | ({rc}))"),
+                Operator::BitXor => format!("(({lc}) ^ ({rc}))"),
+                _ => return None,
+            };
+            Some((code, NativeType::I64))
+        }
+    }
+}

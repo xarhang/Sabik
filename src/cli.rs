@@ -1,0 +1,653 @@
+use crate::ai::context_slicer::slice_symbol_context;
+use crate::ai::fuzzer::run_type_directed_fuzzer;
+use crate::ai::mcp_server::run_mcp_stdio_server;
+use crate::ai::schema_gen::{synthesize_module_schemas, SchemaTarget};
+use crate::backend_py::emitter_py::emit_distributable_py_and_pyi;
+use crate::backend_py::formatter::format_pys_source;
+use crate::codegen::bundler::build_standalone;
+use crate::codegen::cpp_gen::generate_cpp_regions;
+use crate::diagnostics::{apply_fix_patches, CheckReport, Severity};
+use crate::frontend::compile_source;
+use crate::ir::explain::{build_explain_report, format_explain_human, format_explain_json};
+use crate::lsp::server::run_lsp_stdio_server;
+use crate::project::config::TargetCpu;
+use crate::project::scaffold::init_project;
+use crate::runtime::embedded_py::execute_embedded;
+use crate::runtime::executor::{execute_file, run_test_suite};
+use crate::runtime::pkg_manager::add_packages;
+use crate::runtime::sandbox::{execute_in_sandbox, SandboxPolicy};
+use crate::LLMS_SPEC;
+use clap::{Parser, Subcommand};
+use std::io::Read;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "pys",
+    version,
+    about = "PyStrict — AI-Native Strict-Typed Python Superset, Hybrid C++20 Compiler & Capability Sandbox"
+)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Commands,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Commands {
+    /// Statically type-check a `.pys` or `.py` file (supports `--json`, `--fix`, and `--stdin --as`)
+    Check {
+        /// File path to check (omit if using `--stdin`)
+        file: Option<PathBuf>,
+        /// Output machine-readable JSON diagnostics
+        #[arg(long)]
+        json: bool,
+        /// Apply deterministic `FixPatch` edits in-place
+        #[arg(long)]
+        fix: bool,
+        /// Read source from stdin for in-memory virtual checking
+        #[arg(long)]
+        stdin: bool,
+        /// Virtual file path when using `--stdin` (e.g. `app.pys`)
+        #[arg(long = "as")]
+        as_path: Option<PathBuf>,
+        /// Force strict checking even on `.py` files
+        #[arg(long)]
+        strict: bool,
+    },
+    /// Compile and execute a `.pys` or `.py` file (with optional kernel `--sandbox`)
+    Run {
+        /// File path to run
+        file: PathBuf,
+        /// Force strict checking even on `.py` files
+        #[arg(long)]
+        strict: bool,
+        /// Execute in-process via embedded PyO3 CPython + `pys_native` shims + `.pys` import hook
+        #[arg(long)]
+        embedded: bool,
+        /// Execute inside child-isolated Linux Landlock + Seccomp-BPF + env_clear sandbox
+        #[arg(long)]
+        sandbox: bool,
+        /// Additional read-only path allowed inside `--sandbox`
+        #[arg(long = "allow-read")]
+        allow_read: Vec<PathBuf>,
+        /// Additional read-write path allowed inside `--sandbox`
+        #[arg(long = "allow-write")]
+        allow_write: Vec<PathBuf>,
+        /// Permit network sockets inside `--sandbox`
+        #[arg(long = "allow-net")]
+        allow_net: bool,
+        /// Permit specific environment variable name inside `--sandbox`
+        #[arg(long = "allow-env")]
+        allow_env: Vec<String>,
+        /// Max CPU time in ms inside `--sandbox`
+        #[arg(long = "max-time-ms", default_value_t = 5000)]
+        max_time_ms: u64,
+        /// Max memory in MB inside `--sandbox`
+        #[arg(long = "max-mem-mb", default_value_t = 512)]
+        max_mem_mb: u64,
+        /// Arguments forwarded to the Python script
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Contract-first, mock-safe test runner (`test_*.pys` and `test_*.py`) with optional `--fuzz`
+    Test {
+        /// File or directory to test (defaults to current directory)
+        #[arg(default_value = ".")]
+        target: PathBuf,
+        /// Output structured JSON test results
+        #[arg(long)]
+        json: bool,
+        /// Run deterministic type-directed edge-case fuzzer on pure typed functions
+        #[arg(long)]
+        fuzz: bool,
+    },
+    /// Extract token-saving AST symbol slice, dependency signatures, and caller blast radius (`.py` & `.pys`)
+    Context {
+        /// Target in `file` or `file:symbol` format
+        target: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Synthesize provider-strict JSON Schemas for `interface`s and functions (`mcp`, `openai`, `gemini`)
+    Schema {
+        file: PathBuf,
+        #[arg(long, default_value = "mcp")]
+        target: String,
+    },
+    /// Start built-in JSON-RPC 2.0 stdio MCP server for AI coding agents
+    Mcp,
+    /// Explain execution tiers, static effects, marshaling costs, and fallback reasons
+    Explain {
+        file: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect exact generated Python or C++20 code (zero black-box transparency)
+    Inspect {
+        file: PathBuf,
+        /// Output target (`py` or `cpp`)
+        #[arg(long, default_value = "py")]
+        target: String,
+    },
+    /// Emit clean zero-dependency standard `.py` + `.pyi` files for PyPI distribution
+    EmitPy {
+        file: PathBuf,
+        /// Output directory (defaults to alongside input file)
+        #[arg(long)]
+        out_dir: Option<PathBuf>,
+    },
+    /// Scaffold `pys.toml`, `.vscode/settings.json`, `.mcp.json`, and `AGENTS.md`
+    Init {
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        #[arg(long)]
+        force: bool,
+    },
+    /// Print language & CLI documentation (`--llm` emits concise `<2,000`-token `llms.txt`)
+    Docs {
+        #[arg(long)]
+        llm: bool,
+    },
+    /// Deterministic canonical formatter for `.pys` and `.py`
+    Fmt {
+        file: PathBuf,
+        /// Check formatting without modifying file
+        #[arg(long)]
+        check: bool,
+    },
+    /// Install Python packages cleanly into `.venv` via `uv` or `pip`
+    Add {
+        packages: Vec<String>,
+    },
+    /// Build a portable standalone executable (`--target-cpu=portable|native`)
+    Build {
+        file: PathBuf,
+        #[arg(short = 'o', long = "out")]
+        output: Option<PathBuf>,
+        #[arg(long = "target-cpu", default_value = "portable")]
+        target_cpu: String,
+    },
+    /// Start built-in incremental stdio Language Server Protocol (`pys lsp`)
+    Lsp,
+}
+
+pub fn run_cli() -> ExitCode {
+    let cli = Cli::parse();
+    match cli.command {
+        Commands::Check {
+            file,
+            json,
+            fix,
+            stdin,
+            as_path,
+            strict,
+        } => {
+            let (virtual_path, source) = if stdin {
+                let mut buf = String::new();
+                if let Err(e) = std::io::stdin().read_to_string(&mut buf) {
+                    eprintln!("error: failed to read stdin: {e}");
+                    return ExitCode::from(2);
+                }
+                let p = as_path
+                    .or(file)
+                    .unwrap_or_else(|| PathBuf::from("<stdin>.pys"));
+                (p, buf)
+            } else {
+                let Some(path) = file else {
+                    eprintln!("error: provide a <file> or pass --stdin --as <path>");
+                    return ExitCode::from(2);
+                };
+                match std::fs::read_to_string(&path) {
+                    Ok(s) => (path, s),
+                    Err(e) => {
+                        eprintln!("error: cannot read '{}': {e}", path.display());
+                        return ExitCode::from(2);
+                    }
+                }
+            };
+
+            let mut compiled = compile_source(&virtual_path, &source, strict);
+            let mut active_source = source;
+
+            if fix && !stdin {
+                let (patched, count) = apply_fix_patches(&active_source, &compiled.diagnostics);
+                if count > 0 {
+                    if let Err(e) = std::fs::write(&virtual_path, &patched) {
+                        eprintln!("error: failed writing fixes: {e}");
+                        return ExitCode::from(2);
+                    }
+                    active_source = patched;
+                    compiled = compile_source(&virtual_path, &active_source, strict);
+                }
+            }
+
+            let report = CheckReport::new(
+                virtual_path.display().to_string(),
+                compiled.diagnostics,
+            );
+            if json {
+                println!("{}", report.format_json());
+            } else {
+                print!("{}", report.format_human(Some(&active_source)));
+                if !report.has_errors() {
+                    println!();
+                }
+            }
+            if report.has_errors() {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+
+        Commands::Run {
+            file,
+            strict,
+            embedded,
+            sandbox,
+            allow_read,
+            allow_write,
+            allow_net,
+            allow_env,
+            max_time_ms,
+            max_mem_mb,
+            args,
+        } => {
+            let res = if sandbox {
+                let policy = SandboxPolicy {
+                    allow_read,
+                    allow_write,
+                    allow_net,
+                    allow_env,
+                    max_time_ms,
+                    max_mem_mb,
+                };
+                execute_in_sandbox(&file, &args, &policy, strict)
+            } else if embedded {
+                execute_embedded(&file, strict)
+            } else {
+                execute_file(&file, &args, strict)
+            };
+            match res {
+                Ok(out) => {
+                    print!("{}", out.stdout);
+                    eprint!("{}", out.stderr);
+                    ExitCode::from(out.exit_code.clamp(0, 255) as u8)
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+
+        Commands::Test { target, json, fuzz } => {
+            if fuzz {
+                match run_type_directed_fuzzer(&target) {
+                    Ok(frep) => {
+                        if json {
+                            println!(
+                                "{}",
+                                serde_json::to_string_pretty(&frep).unwrap_or_default()
+                            );
+                        } else {
+                            println!(
+                                "Fuzz {}: {} functions, {} cases, {} failures",
+                                frep.file,
+                                frep.functions_fuzzed,
+                                frep.cases_executed,
+                                frep.failures.len()
+                            );
+                            for fail in &frep.failures {
+                                println!(
+                                    "  FAIL {}({}) -> {}",
+                                    fail.function, fail.inputs, fail.error
+                                );
+                            }
+                        }
+                        if frep.failures.is_empty() {
+                            return ExitCode::SUCCESS;
+                        } else {
+                            return ExitCode::from(1);
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            match run_test_suite(&target) {
+                Ok(rep) => {
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&rep).unwrap_or_else(|_| "{}".to_string())
+                        );
+                    } else {
+                        for te in &rep.type_errors {
+                            eprintln!("{}", te.format_human(None));
+                        }
+                        for r in &rep.results {
+                            if r.status == "passed" {
+                                println!("  PASS  {}::{}", r.file, r.name);
+                            } else {
+                                println!(
+                                    "  FAIL  {}::{} -> {}",
+                                    r.file,
+                                    r.name,
+                                    r.error.as_deref().unwrap_or("")
+                                );
+                            }
+                        }
+                        println!(
+                            "\nSummary: {} passed, {} failed (status={})",
+                            rep.passed, rep.failed, rep.status
+                        );
+                    }
+                    if rep.status == "ok" {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::from(1)
+                    }
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+
+        Commands::Context { target, json } => {
+            let (file_str, symbol) = match target.rsplit_once(':') {
+                Some((f, s)) if !f.is_empty() && !s.is_empty() => (f, Some(s)),
+                _ => (target.as_str(), None),
+            };
+            let file = PathBuf::from(file_str);
+            let source = match std::fs::read_to_string(&file) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("error: cannot read '{}': {e}", file.display());
+                    return ExitCode::from(2);
+                }
+            };
+            let compiled = compile_source(&file, &source, false);
+            let Some(hir) = compiled.hir else {
+                let rep = CheckReport::new(file.display().to_string(), compiled.diagnostics);
+                eprintln!("{}", rep.format_human(Some(&source)));
+                return ExitCode::from(1);
+            };
+            let slice = slice_symbol_context(&file, symbol, &source, &hir);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&slice).unwrap_or_default());
+            } else {
+                println!(
+                    "Context: {} (symbol={:?}, ~{}% tokens saved)",
+                    slice.file, slice.target_symbol, slice.estimated_token_savings_pct
+                );
+                if !slice.dependency_signatures.is_empty() {
+                    println!("Dependencies:");
+                    for d in &slice.dependency_signatures {
+                        println!("  L{}: {}", d.line, d.signature);
+                    }
+                }
+                if !slice.caller_blast_radius.is_empty() {
+                    println!("Callers (blast radius):");
+                    for c in &slice.caller_blast_radius {
+                        println!("  {}:L{} ({})", c.file, c.line, c.caller);
+                    }
+                }
+                println!("---\n{}", slice.target_source);
+            }
+            ExitCode::SUCCESS
+        }
+
+        Commands::Schema { file, target } => {
+            let source = match std::fs::read_to_string(&file) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("error: cannot read '{}': {e}", file.display());
+                    return ExitCode::from(2);
+                }
+            };
+            let compiled = compile_source(&file, &source, false);
+            let Some(hir) = compiled.hir else {
+                let rep = CheckReport::new(file.display().to_string(), compiled.diagnostics);
+                eprintln!("{}", rep.format_human(Some(&source)));
+                return ExitCode::from(1);
+            };
+            let val = synthesize_module_schemas(&hir, SchemaTarget::parse(&target));
+            println!("{}", serde_json::to_string_pretty(&val).unwrap_or_default());
+            ExitCode::SUCCESS
+        }
+
+        Commands::Mcp => match run_mcp_stdio_server() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: mcp server failed: {e}");
+                ExitCode::from(2)
+            }
+        },
+
+        Commands::Explain { file, json } => {
+            let source = match std::fs::read_to_string(&file) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("error: cannot read '{}': {e}", file.display());
+                    return ExitCode::from(2);
+                }
+            };
+            let compiled = compile_source(&file, &source, false);
+            let (Some(hir), Some(effects), Some(analysis)) =
+                (compiled.hir, compiled.effects, compiled.analysis)
+            else {
+                let rep = CheckReport::new(file.display().to_string(), compiled.diagnostics);
+                eprintln!("{}", rep.format_human(Some(&source)));
+                return ExitCode::from(1);
+            };
+            let report = build_explain_report(&hir, &effects, &analysis);
+            if json {
+                println!("{}", format_explain_json(&report));
+            } else {
+                print!("{}", format_explain_human(&report));
+            }
+            ExitCode::SUCCESS
+        }
+
+        Commands::Inspect { file, target } => {
+            let source = match std::fs::read_to_string(&file) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("error: cannot read '{}': {e}", file.display());
+                    return ExitCode::from(2);
+                }
+            };
+            let compiled = compile_source(&file, &source, false);
+            let Some(hir) = compiled.hir else {
+                let rep = CheckReport::new(file.display().to_string(), compiled.diagnostics);
+                eprintln!("{}", rep.format_human(Some(&source)));
+                return ExitCode::from(1);
+            };
+            match target.as_str() {
+                "py" => {
+                    let pkg = emit_distributable_py_and_pyi(
+                        &hir,
+                        &source,
+                        &compiled.lowered_parse_source,
+                    );
+                    println!("{}", pkg.py_source);
+                    ExitCode::SUCCESS
+                }
+                "cpp" => {
+                    let analysis = compiled.analysis.unwrap_or_default();
+                    let regions = generate_cpp_regions(
+                        &hir,
+                        &analysis,
+                        &source,
+                        &compiled.lowered_parse_source,
+                    );
+                    if regions.is_empty() {
+                        println!("// No native C++20 eligible loop regions in {}", file.display());
+                    } else {
+                        for r in regions {
+                            println!(
+                                "// === Region: {} (sha={}) ===\n{}",
+                                r.spec.py_name, r.spec.region_sha256, r.cpp_source
+                            );
+                        }
+                    }
+                    ExitCode::SUCCESS
+                }
+                other => {
+                    eprintln!("error: unsupported inspect target '{}' (use 'py' or 'cpp')", other);
+                    ExitCode::from(2)
+                }
+            }
+        }
+
+        Commands::EmitPy { file, out_dir } => {
+            let source = match std::fs::read_to_string(&file) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("error: cannot read '{}': {e}", file.display());
+                    return ExitCode::from(2);
+                }
+            };
+            let compiled = compile_source(&file, &source, false);
+            if compiled
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == Severity::Error)
+            {
+                let rep = CheckReport::new(file.display().to_string(), compiled.diagnostics);
+                eprintln!("{}", rep.format_human(Some(&source)));
+                return ExitCode::from(1);
+            }
+            let hir = compiled.hir.expect("HIR must exist");
+            let pkg = emit_distributable_py_and_pyi(&hir, &source, &compiled.lowered_parse_source);
+            let stem = file
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("module");
+            let dest_dir = out_dir.unwrap_or_else(|| {
+                file.parent()
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or_else(|| PathBuf::from("."))
+            });
+            if let Err(e) = std::fs::create_dir_all(&dest_dir) {
+                eprintln!("error: failed creating output directory: {e}");
+                return ExitCode::from(2);
+            }
+            let py_out = dest_dir.join(format!("{stem}.py"));
+            let pyi_out = dest_dir.join(format!("{stem}.pyi"));
+            if let Err(e) = std::fs::write(&py_out, &pkg.py_source) {
+                eprintln!("error: failed writing '{}': {e}", py_out.display());
+                return ExitCode::from(2);
+            }
+            if let Err(e) = std::fs::write(&pyi_out, &pkg.pyi_stub) {
+                eprintln!("error: failed writing '{}': {e}", pyi_out.display());
+                return ExitCode::from(2);
+            }
+            println!("emitted: {}, {}", py_out.display(), pyi_out.display());
+            ExitCode::SUCCESS
+        }
+
+        Commands::Init { dir, force } => match init_project(&dir, force) {
+            Ok(files) => {
+                for f in files {
+                    println!("created: {}", f.display());
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: init failed: {e}");
+                ExitCode::from(2)
+            }
+        },
+
+        Commands::Docs { llm } => {
+            if llm {
+                print!("{}", LLMS_SPEC);
+            } else {
+                println!("PyStrict (`pys`) CLI Reference:\n");
+                print!("{}", LLMS_SPEC);
+            }
+            ExitCode::SUCCESS
+        }
+
+        Commands::Fmt { file, check } => {
+            let src = match std::fs::read_to_string(&file) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("error: cannot read '{}': {e}", file.display());
+                    return ExitCode::from(2);
+                }
+            };
+            let formatted = format_pys_source(&src);
+            if check {
+                if formatted == src {
+                    println!("ok: {} is formatted", file.display());
+                    return ExitCode::SUCCESS;
+                } else {
+                    eprintln!("needs formatting: {}", file.display());
+                    return ExitCode::from(1);
+                }
+            }
+            if let Err(e) = std::fs::write(&file, &formatted) {
+                eprintln!("error: failed writing '{}': {e}", file.display());
+                return ExitCode::from(2);
+            }
+            println!("formatted: {}", file.display());
+            ExitCode::SUCCESS
+        }
+
+        Commands::Add { packages } => match add_packages(std::path::Path::new("."), &packages) {
+            Ok(msg) => {
+                println!("{msg}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::from(1)
+            }
+        },
+
+        Commands::Build {
+            file,
+            output,
+            target_cpu,
+        } => {
+            let out_path = output.unwrap_or_else(|| {
+                let stem = file
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("pys_app");
+                PathBuf::from(format!("./{stem}"))
+            });
+            let cpu = if target_cpu.eq_ignore_ascii_case("native") {
+                TargetCpu::Native
+            } else {
+                TargetCpu::Portable
+            };
+            match build_standalone(&file, &out_path, cpu) {
+                Ok(p) => {
+                    println!("built: {} (target_cpu={:?})", p.display(), cpu);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
+
+        Commands::Lsp => match run_lsp_stdio_server() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: lsp failed: {e}");
+                ExitCode::from(2)
+            }
+        },
+    }
+}

@@ -1,0 +1,178 @@
+use crate::frontend::types::ObjectShape;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NativeType {
+    I64,
+    F64,
+    Bool,
+    Void,
+    StrView,
+    SliceI64,
+    SliceF64,
+    Struct(ObjectShape),
+    StructVal(ObjectShape),
+    SliceStruct(ObjectShape),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NativeParam {
+    pub name: String,
+    pub ty: NativeType,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NativeFuncSpec {
+    pub py_name: String,
+    pub c_symbol: String,
+    pub params: Vec<NativeParam>,
+    pub ret: NativeType,
+    pub region_sha256: String,
+    pub fast_math: bool,
+}
+
+/// Headerless C++20 runtime preamble (ZERO `<Python.h>` dependency!).
+/// Guarantees:
+/// - Python-exact negative floor division (`-7 // 2 == -4`) and modulo (`-7 % 2 == 1`),
+/// - Hardware overflow detection (`__builtin_*_overflow` + `INT64_MIN // -1`) -> BigInt fallback,
+/// - Banker's rounding (`std::llrint`: `round(2.5) == 2`),
+/// - Checked bit-shifts (`1 << 65` -> BigInt fallback, `1 << -1` -> `ValueError`),
+/// - Zero-segfault bounds checking with Python negative indexing,
+/// - Reusable `par_range` multi-core execution for `n >= 16384`.
+pub const CPP_PREAMBLE: &str = r#"#include <cstdint>
+#include <cstddef>
+#include <cmath>
+#include <climits>
+#include <atomic>
+#include <thread>
+#include <vector>
+#include <algorithm>
+
+extern "C" {
+enum PysTrapStatus : int32_t {
+    PYS_OK = 0,
+    PYS_TRAP_OVERFLOW = 1,
+    PYS_TRAP_ZERO_DIV = 2,
+    PYS_TRAP_INDEX_OOB = 3,
+    PYS_TRAP_VALUE_ERR = 4
+};
+
+struct PysTrapInfo {
+    int32_t status;
+    uint32_t pys_line;
+    uint32_t pys_col;
+};
+
+struct PysStrView {
+    const char* data;
+    size_t len;
+};
+
+struct PysSliceI64 {
+    int64_t* data;
+    size_t len;
+};
+
+struct PysSliceF64 {
+    double* data;
+    size_t len;
+};
+}
+
+static inline void pys_set_trap(PysTrapInfo* trap, int32_t st, uint32_t line, uint32_t col) {
+    if (trap->status == PYS_OK) {
+        trap->status = st;
+        trap->pys_line = line;
+        trap->pys_col = col;
+    }
+}
+
+static inline int64_t pys_add_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    int64_t out = 0;
+    if (__builtin_add_overflow(a, b, &out)) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
+    return out;
+}
+
+static inline int64_t pys_sub_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    int64_t out = 0;
+    if (__builtin_sub_overflow(a, b, &out)) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
+    return out;
+}
+
+static inline int64_t pys_mul_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    int64_t out = 0;
+    if (__builtin_mul_overflow(a, b, &out)) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
+    return out;
+}
+
+static inline int64_t pys_floordiv_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (b == 0) { pys_set_trap(trap, PYS_TRAP_ZERO_DIV, line, col); return 0; }
+    if (a == INT64_MIN && b == -1) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
+    int64_t q = a / b;
+    int64_t r = a % b;
+    if (r != 0 && ((r ^ b) < 0)) { q -= 1; }
+    return q;
+}
+
+static inline int64_t pys_pymod_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (b == 0) { pys_set_trap(trap, PYS_TRAP_ZERO_DIV, line, col); return 0; }
+    if (a == INT64_MIN && b == -1) { return 0; }
+    int64_t r = a % b;
+    if (r != 0 && ((r ^ b) < 0)) { r += b; }
+    return r;
+}
+
+static inline double pys_div_f64(double a, double b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (b == 0.0) { pys_set_trap(trap, PYS_TRAP_ZERO_DIV, line, col); return 0.0; }
+    return a / b;
+}
+
+static inline int64_t pys_round_f64(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (!std::isfinite(x) || x >= 9223372036854775808.0 || x < -9223372036854775808.0) {
+        pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col);
+        return 0;
+    }
+    return static_cast<int64_t>(std::llrint(x));
+}
+
+static inline int64_t pys_shl_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (b < 0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0; }
+    if (a == 0) return 0;
+    if (b >= 63) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
+    int64_t shifted = a * (int64_t(1) << b);
+    if ((shifted >> b) != a) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
+    return shifted;
+}
+
+static inline int64_t pys_shr_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (b < 0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0; }
+    if (b >= 63) return (a < 0) ? -1 : 0;
+    return a >> b;
+}
+
+static inline int64_t pys_pow_i64(int64_t base, int64_t exp, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (exp < 0) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
+    int64_t res = 1;
+    int64_t b = base;
+    int64_t e = exp;
+    while (e > 0) {
+        if (e & 1) {
+            if (__builtin_mul_overflow(res, b, &res)) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
+        }
+        e >>= 1;
+        if (e > 0) {
+            if (__builtin_mul_overflow(b, b, &b)) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
+        }
+    }
+    return res;
+}
+
+static inline size_t pys_bounds_idx(int64_t idx, size_t len, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    int64_t adj = idx < 0 ? (idx + static_cast<int64_t>(len)) : idx;
+    if (adj < 0 || static_cast<size_t>(adj) >= len) {
+        pys_set_trap(trap, PYS_TRAP_INDEX_OOB, line, col);
+        return 0;
+    }
+    return static_cast<size_t>(adj);
+}
+"#;

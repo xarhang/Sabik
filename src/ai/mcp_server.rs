@@ -1,0 +1,244 @@
+use crate::ai::context_slicer::slice_symbol_context;
+use crate::ai::schema_gen::{synthesize_module_schemas, SchemaTarget};
+use crate::diagnostics::CheckReport;
+use crate::frontend::compile_source;
+use crate::ir::explain::build_explain_report;
+use crate::runtime::sandbox::{execute_in_sandbox, SandboxPolicy};
+use serde_json::{json, Value};
+use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
+
+/// Process a single JSON-RPC 2.0 MCP request and return an optional JSON-RPC response.
+/// Exposed as a pure function for deterministic integration testing AND called by the stdio loop.
+pub fn handle_mcp_request(req: &Value) -> Option<Value> {
+    let id = req.get("id").cloned();
+    let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
+
+    match method {
+        "initialize" => Some(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "protocolVersion": "2024-11-05",
+                "serverInfo": {
+                    "name": "pystrict-mcp",
+                    "version": env!("CARGO_PKG_VERSION")
+                },
+                "capabilities": {
+                    "tools": {}
+                }
+            }
+        })),
+        "notifications/initialized" => None,
+        "tools/list" => Some(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "tools": [
+                    {
+                        "name": "pys_check_virtual",
+                        "description": "Validate candidate .pys or .py code in RAM (<5ms, zero disk writes) returning unified [Type + Security Effects + Execution Tier] diagnostics.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "path": {"type": "string"},
+                                "source": {"type": "string"},
+                                "strict": {"type": "boolean"}
+                            },
+                            "required": ["path", "source"]
+                        }
+                    },
+                    {
+                        "name": "pys_context",
+                        "description": "Return token-efficient AST symbol slice + dependency signatures + caller blast radius (works on .py and .pys).",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "file": {"type": "string"},
+                                "symbol": {"type": "string"}
+                            },
+                            "required": ["file"]
+                        }
+                    },
+                    {
+                        "name": "pys_explain",
+                        "description": "Explain native C++20 execution tiers, boxed-list marshaling costs, static effects, and fallback lines.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "file": {"type": "string"}
+                            },
+                            "required": ["file"]
+                        }
+                    },
+                    {
+                        "name": "pys_schema",
+                        "description": "Synthesize strict JSON Schemas for interfaces and functions targeting mcp, openai, or gemini.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "file": {"type": "string"},
+                                "target": {"type": "string"}
+                            },
+                            "required": ["file"]
+                        }
+                    },
+                    {
+                        "name": "pys_sandbox_run",
+                        "description": "Execute untrusted .pys/.py code inside an isolated child Linux Landlock + Seccomp-BPF + env_clear sandbox (never restricts the MCP server).",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "path": {"type": "string"},
+                                "source": {"type": "string"},
+                                "allow_net": {"type": "boolean"}
+                            },
+                            "required": ["path", "source"]
+                        }
+                    }
+                ]
+            }
+        })),
+        "tools/call" => {
+            let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+            let tool_name = params.get("name").and_then(|n| n.as_str()).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let payload = dispatch_mcp_tool(tool_name, &args);
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": serde_json::to_string_pretty(&payload).unwrap_or_default()
+                        }
+                    ]
+                }
+            }))
+        }
+        _ => id.map(|req_id| {
+            json!({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {
+                    "code": -32601,
+                    "message": format!("Method not found: {}", method)
+                }
+            })
+        }),
+    }
+}
+
+fn dispatch_mcp_tool(tool: &str, args: &Value) -> Value {
+    match tool {
+        // Moat #4: Unified <5ms RAM [Type + Security Effect + Performance Tier] check!
+        "pys_check_virtual" => {
+            let path = PathBuf::from(args["path"].as_str().unwrap_or("virtual.pys"));
+            let source = args["source"].as_str().unwrap_or("");
+            let strict = args["strict"].as_bool().unwrap_or(false);
+            let compiled = compile_source(&path, source, strict);
+            let check = CheckReport::new(path.display().to_string(), compiled.diagnostics);
+            let explain = match (&compiled.hir, &compiled.effects, &compiled.analysis) {
+                (Some(h), Some(e), Some(a)) => Some(build_explain_report(h, e, a)),
+                _ => None,
+            };
+            json!({
+                "check": check,
+                "explain": explain
+            })
+        }
+        "pys_context" => {
+            let file = PathBuf::from(args["file"].as_str().unwrap_or(""));
+            let symbol = args["symbol"].as_str();
+            let Ok(src) = std::fs::read_to_string(&file) else {
+                return json!({"error": format!("Cannot read '{}'", file.display())});
+            };
+            let compiled = compile_source(&file, &src, false);
+            match compiled.hir {
+                Some(hir) => serde_json::to_value(slice_symbol_context(&file, symbol, &src, &hir))
+                    .unwrap_or_else(|_| json!({})),
+                None => json!({"error": "Parse failed", "diagnostics": compiled.diagnostics}),
+            }
+        }
+        "pys_explain" => {
+            let file = PathBuf::from(args["file"].as_str().unwrap_or(""));
+            let Ok(src) = std::fs::read_to_string(&file) else {
+                return json!({"error": format!("Cannot read '{}'", file.display())});
+            };
+            let compiled = compile_source(&file, &src, false);
+            match (compiled.hir, compiled.effects, compiled.analysis) {
+                (Some(h), Some(e), Some(a)) => {
+                    serde_json::to_value(build_explain_report(&h, &e, &a))
+                        .unwrap_or_else(|_| json!({}))
+                }
+                _ => json!({"error": "Parse failed", "diagnostics": compiled.diagnostics}),
+            }
+        }
+        "pys_schema" => {
+            let file = PathBuf::from(args["file"].as_str().unwrap_or(""));
+            let target = SchemaTarget::parse(args["target"].as_str().unwrap_or("mcp"));
+            let Ok(src) = std::fs::read_to_string(&file) else {
+                return json!({"error": format!("Cannot read '{}'", file.display())});
+            };
+            let compiled = compile_source(&file, &src, false);
+            match compiled.hir {
+                Some(hir) => synthesize_module_schemas(&hir, target),
+                None => json!({"error": "Parse failed", "diagnostics": compiled.diagnostics}),
+            }
+        }
+        "pys_sandbox_run" => {
+            let virtual_name = args["path"].as_str().unwrap_or("snippet.pys");
+            let source = args["source"].as_str().unwrap_or("");
+            let allow_net = args["allow_net"].as_bool().unwrap_or(false);
+            let ext = if virtual_name.ends_with(".py") {
+                "py"
+            } else {
+                "pys"
+            };
+            let tmp = std::env::temp_dir().join(format!(
+                "pys_mcp_sbx_{}.{}",
+                std::process::id(),
+                ext
+            ));
+            if let Err(e) = std::fs::write(&tmp, source) {
+                return json!({"error": e.to_string()});
+            }
+            let policy = SandboxPolicy {
+                allow_net,
+                ..SandboxPolicy::default()
+            };
+            let res = execute_in_sandbox(&tmp, &[], &policy, false);
+            let _ = std::fs::remove_file(&tmp);
+            match res {
+                Ok(out) => json!({
+                    "exit_code": out.exit_code,
+                    "stdout": out.stdout,
+                    "stderr": out.stderr
+                }),
+                Err(e) => json!({"error": e.to_string()}),
+            }
+        }
+        other => json!({"error": format!("Unknown tool '{}'", other)}),
+    }
+}
+
+/// Run the newline-delimited JSON-RPC 2.0 MCP server on stdin/stdout (`pys mcp`).
+pub fn run_mcp_stdio_server() -> io::Result<()> {
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+    for line in stdin.lock().lines() {
+        let line = line?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Ok(req) = serde_json::from_str::<Value>(trimmed) {
+            if let Some(resp) = handle_mcp_request(&req) {
+                writeln!(stdout, "{}", serde_json::to_string(&resp).unwrap_or_default())?;
+                stdout.flush()?;
+            }
+        }
+    }
+    Ok(())
+}

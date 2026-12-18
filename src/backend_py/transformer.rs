@@ -1,0 +1,357 @@
+use crate::frontend::types::{ObjectShape, PysType};
+use crate::ir::hir::{CallTrust, HirModule};
+use crate::source_map::SourceMap;
+
+#[derive(Debug, Clone)]
+pub struct TransformedPython {
+    pub python_source: String,
+    pub header_line_count: usize,
+    pub source_map: SourceMap,
+}
+
+fn is_python_keyword(s: &str) -> bool {
+    matches!(
+        s,
+        "False"
+            | "None"
+            | "True"
+            | "and"
+            | "as"
+            | "assert"
+            | "async"
+            | "await"
+            | "break"
+            | "class"
+            | "continue"
+            | "def"
+            | "del"
+            | "elif"
+            | "else"
+            | "except"
+            | "finally"
+            | "for"
+            | "from"
+            | "global"
+            | "if"
+            | "import"
+            | "in"
+            | "is"
+            | "lambda"
+            | "nonlocal"
+            | "not"
+            | "or"
+            | "pass"
+            | "raise"
+            | "return"
+            | "try"
+            | "while"
+            | "with"
+            | "yield"
+    )
+}
+
+fn type_to_aot_schema_descriptor(ty: &PysType) -> String {
+    match ty {
+        PysType::Int => "\"int\"".to_string(),
+        PysType::Float => "\"float\"".to_string(),
+        PysType::Bool => "\"bool\"".to_string(),
+        PysType::Str => "\"str\"".to_string(),
+        PysType::Bytes => "\"bytes\"".to_string(),
+        PysType::NoneType => "\"none\"".to_string(),
+        PysType::I64Array => "\"i64_array\"".to_string(),
+        PysType::F64Array => "\"f64_array\"".to_string(),
+        PysType::List(inner) => format!("(\"list\", {})", type_to_aot_schema_descriptor(inner)),
+        PysType::Dict(k, v) => format!(
+            "(\"dict\", {}, {})",
+            type_to_aot_schema_descriptor(k),
+            type_to_aot_schema_descriptor(v)
+        ),
+        PysType::Union(ts) => {
+            let parts: Vec<String> = ts.iter().map(type_to_aot_schema_descriptor).collect();
+            format!("(\"union\", ({},))", parts.join(", "))
+        }
+        PysType::Object(shape) => format!("(\"obj\", \"{}\")", shape.name),
+        _ => "\"any\"".to_string(),
+    }
+}
+
+fn emit_typed_dict_def(shape: &ObjectShape) -> String {
+    let has_kw = shape.fields.iter().any(|f| is_python_keyword(&f.name));
+    if has_kw || shape.fields.is_empty() {
+        let items: Vec<String> = shape
+            .fields
+            .iter()
+            .map(|f| format!("{:?}: {}", f.name, f.ty.canonical_python_annotation()))
+            .collect();
+        format!("{} = TypedDict({:?}, {{{}}}, total=False)\n", shape.name, shape.name, items.join(", "))
+    } else {
+        let mut s = format!("class {}(TypedDict, total=False):\n", shape.name);
+        for f in &shape.fields {
+            s.push_str(&format!("    {}: {}\n", f.name, f.ty.canonical_python_annotation()));
+        }
+        s
+    }
+}
+
+fn emit_json_schema_literal(shape: &ObjectShape) -> String {
+    let mut props = Vec::new();
+    let mut required = Vec::new();
+    for f in &shape.fields {
+        let jty = match &f.ty {
+            PysType::Int => "\"integer\"".to_string(),
+            PysType::Float => "\"number\"".to_string(),
+            PysType::Bool => "\"boolean\"".to_string(),
+            PysType::Str => "\"string\"".to_string(),
+            PysType::List(_) | PysType::I64Array | PysType::F64Array => "\"array\"".to_string(),
+            PysType::Object(_) | PysType::Dict(_, _) => "\"object\"".to_string(),
+            _ => "\"string\"".to_string(),
+        };
+        let mut desc = format!("{{\"type\": {}}}", jty);
+        if let Some(d) = &f.doc {
+            desc = format!("{{\"type\": {}, \"description\": {:?}}}", jty, d);
+        }
+        props.push(format!("{:?}: {}", f.name, desc));
+        if !f.has_default && !f.ty.is_optional() {
+            required.push(format!("{:?}", f.name));
+        }
+    }
+    format!(
+        "{{\"type\": \"object\", \"properties\": {{{}}}, \"required\": [{}], \"additionalProperties\": False}}",
+        props.join(", "),
+        required.join(", ")
+    )
+}
+
+/// Emit executable Python 3.14 code from `HirModule`:
+/// - For standard `.py` files without `.pys` extensions, returns unmodified source (100% legacy compat).
+/// - For `.pys` files:
+///   1. Injects zero-reflection AOT prelude (`TypedDict`, `i64_array`, `f64_array`, `par_range`,
+///      `parse_json[T]`, `schema_of[T]`, `@pure`, `@allow`, `@fast_math`),
+///   2. Rewrites `interface Name:` -> `class Name(TypedDict, total=False):` (preserving line alignment!),
+///   3. Rewrites inline `{ name: str }` / `{"from": str}` spans -> `_PysObj_<hash8>` (PEP 649 safe!),
+///   4. Erases runtime checks on `CallTrust::VerifiedInternal` functions (`0%` internal tax) and
+///      injects AOT boundary validators only on `UntrustedBoundary` entrypoints.
+pub fn emit_runtime_python(
+    hir: &HirModule,
+    original_source: &str,
+    lowered_parse_source: &str,
+) -> TransformedPython {
+    let mut sm = SourceMap::from_source(original_source);
+
+    // Pure `.py` files execute 100% unmodified unless they use `pys` prelude helpers
+    if !hir.is_pys {
+        for i in 1..=sm.line_count() {
+            sm.record_generated_line(i, i);
+        }
+        return TransformedPython {
+            python_source: original_source.to_string(),
+            header_line_count: 0,
+            source_map: sm,
+        };
+    }
+
+    // Build compile-time AOT schema tables (0ms runtime reflection!)
+    let mut header = String::new();
+    header.push_str("from __future__ import annotations\n");
+    header.push_str("import array as _pys_array, json as _pys_json\n");
+    header.push_str("try:\n    import pys_native as _pys_native_mod\n    _pys_json_loads = _pys_native_mod.json_loads\nexcept ImportError:\n    _pys_json_loads = _pys_json.loads\n");
+    header.push_str("from typing import Any, Callable, Final, Optional, TypedDict, Union\n");
+    header.push_str("par_range = range\n");
+    header.push_str("def i64_array(xs=()): return _pys_array.array('q', xs)\n");
+    header.push_str("def f64_array(xs=()): return _pys_array.array('d', xs)\n");
+    header.push_str("def pure(fn): return fn\n");
+    header.push_str("def fast_math(fn): return fn\n");
+    header.push_str("def allow(*_caps): return lambda fn: fn\n");
+
+    // Emit inline `_PysObj_*` TypedDicts first so PEP 649 `typing.get_type_hints()` resolves cleanly
+    for shape in hir.interfaces.values() {
+        if shape.is_inline {
+            header.push_str(&emit_typed_dict_def(shape));
+        }
+    }
+
+    // Emit flat AOT validation schema dictionary + JSON Schema dictionary
+    header.push_str("_PYS_SCHEMAS = {\n");
+    for (name, shape) in &hir.interfaces {
+        let fields_repr: Vec<String> = shape
+            .fields
+            .iter()
+            .map(|f| {
+                format!(
+                    "({:?}, {}, {})",
+                    f.name,
+                    type_to_aot_schema_descriptor(&f.ty),
+                    if f.has_default || f.ty.is_optional() {
+                        "False"
+                    } else {
+                        "True"
+                    }
+                )
+            })
+            .collect();
+        header.push_str(&format!("    {:?}: [{}],\n", name, fields_repr.join(", ")));
+    }
+    header.push_str("}\n");
+
+    header.push_str("_PYS_JSON_SCHEMAS = {\n");
+    for (name, shape) in &hir.interfaces {
+        header.push_str(&format!("    {:?}: {},\n", name, emit_json_schema_literal(shape)));
+    }
+    header.push_str("}\n");
+
+    header.push_str(
+        r#"def _pys_check(val, spec, path="value"):
+    if spec == "any": return val
+    if spec == "int":
+        if type(val) is int: return val
+        raise TypeError(f"E009 RuntimeValidationError: {path}: expected int, got {type(val).__name__}")
+    if spec == "float":
+        if isinstance(val, (int, float)) and type(val) is not bool: return float(val)
+        raise TypeError(f"E009 RuntimeValidationError: {path}: expected float, got {type(val).__name__}")
+    if spec == "bool":
+        if type(val) is bool: return val
+        raise TypeError(f"E009 RuntimeValidationError: {path}: expected bool, got {type(val).__name__}")
+    if spec == "str":
+        if type(val) is str: return val
+        raise TypeError(f"E009 RuntimeValidationError: {path}: expected str, got {type(val).__name__}")
+    if spec == "none":
+        if val is None: return None
+        raise TypeError(f"E009 RuntimeValidationError: {path}: expected None, got {type(val).__name__}")
+    if spec == "i64_array" or spec == "f64_array":
+        if isinstance(val, (_pys_array.array, memoryview, bytearray)): return val
+        raise TypeError(f"E009 RuntimeValidationError: {path}: expected {spec}, got {type(val).__name__}")
+    if isinstance(spec, tuple):
+        tag = spec[0]
+        if tag == "list":
+            if not isinstance(val, list):
+                raise TypeError(f"E009 RuntimeValidationError: {path}: expected list, got {type(val).__name__}")
+            return [_pys_check(x, spec[1], f"{path}[{i}]") for i, x in enumerate(val)]
+        if tag == "union":
+            for opt in spec[1]:
+                try: return _pys_check(val, opt, path)
+                except TypeError: pass
+            raise TypeError(f"E009 RuntimeValidationError: {path}: value {val!r} matched no union variant")
+        if tag == "obj":
+            name = spec[1]
+            if not isinstance(val, dict):
+                raise TypeError(f"E009 RuntimeValidationError: {path}: expected {name} dict, got {type(val).__name__}")
+            for fname, fspec, req in _PYS_SCHEMAS.get(name, []):
+                if fname not in val:
+                    if req:
+                        raise TypeError(f"E009 RuntimeValidationError: {path}.{fname}: missing required field for {name}")
+                else:
+                    _pys_check(val[fname], fspec, f"{path}.{fname}")
+            return val
+    return val
+class _PysParseJson:
+    def __class_getitem__(cls, target):
+        tname = getattr(target, "__name__", str(target))
+        spec = ("obj", tname) if tname in _PYS_SCHEMAS else tname
+        def _parse(raw: str):
+            data = _pys_json_loads(raw)
+            return _pys_check(data, spec, tname)
+        return _parse
+parse_json = _PysParseJson
+class _PysSchemaOf:
+    def __class_getitem__(cls, target):
+        tname = getattr(target, "__name__", str(target))
+        def _get():
+            return _PYS_JSON_SCHEMAS.get(tname, {"type": "object"})
+        return _get
+schema_of = _PysSchemaOf
+"#,
+    );
+
+    let header_line_count = header.bytes().filter(|&b| b == b'\n').count();
+
+    // Rewrite user body:
+    // 1. Replace inline `{ k: T }` spans with `_PysObj_<hash8>` (PEP 649 safe)
+    // 2. Replace `class     Name:` (from `interface Name:`) with `class Name(TypedDict, total=False):`
+    let mut body = lowered_parse_source.to_string();
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+
+    for span in &hir.inline_shape_spans {
+        edits.push((span.start_byte, span.end_byte, span.shape_name.clone()));
+    }
+
+    for ispan in &hir.interface_spans {
+        // Find the ':' ending the `class     Name:` header line
+        if let Some(rel_colon) = body[ispan.start_byte..ispan.end_byte].find(':') {
+            let colon_idx = ispan.start_byte + rel_colon;
+            let header_text = &body[ispan.start_byte..colon_idx];
+            if header_text.contains('(') {
+                // Already has base class e.g. `class     Admin(User)` -> append `, TypedDict, total=False`
+                if let Some(rparen) = header_text.rfind(')') {
+                    edits.push((
+                        ispan.start_byte + rparen,
+                        ispan.start_byte + rparen + 1,
+                        ", TypedDict, total=False)".to_string(),
+                    ));
+                }
+            } else {
+                edits.push((
+                    colon_idx,
+                    colon_idx + 1,
+                    "(TypedDict, total=False):".to_string(),
+                ));
+            }
+        }
+    }
+
+    // Apply edits in reverse byte order (non-overlapping)
+    edits.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    let mut last_start = usize::MAX;
+    for (s, e, rep) in edits {
+        if e <= last_start && e <= body.len() {
+            body.replace_range(s..e, &rep);
+            last_start = s;
+        }
+    }
+
+    // Record exact 1:1 line mapping from generated Python lines back to `.pys` lines
+    let orig_lines = sm.line_count();
+    for orig_line in 1..=orig_lines {
+        sm.record_generated_line(header_line_count + orig_line, orig_line);
+    }
+
+    // Selective Boundary Guard Footer (Moat #2):
+    // VerifiedInternal functions get ZERO runtime wrapper (`0 ns` internal tax).
+    // Only UntrustedBoundary functions with typed parameters get wrapped if called externally.
+    let mut footer = String::new();
+    for hf in &hir.functions {
+        if hf.internal_entry_trust == CallTrust::UntrustedBoundary
+            && !hf.boundary_guarded_params.is_empty()
+        {
+            let mut checks = Vec::new();
+            for (idx, (pname, pty)) in hf.boundary_guarded_params.iter().enumerate() {
+                let spec = type_to_aot_schema_descriptor(pty);
+                if spec != "\"any\"" {
+                    checks.push(format!(
+                        "    if len(_a) > {idx}: _pys_check(_a[{idx}], {spec}, '{}.{pname}')\n    elif '{pname}' in _kw: _pys_check(_kw['{pname}'], {spec}, '{}.{pname}')\n",
+                        hf.name, hf.name
+                    ));
+                }
+            }
+            if !checks.is_empty() {
+                footer.push_str(&format!(
+                    "\n_pys_orig_{name} = {name}\ndef {name}(*_a, **_kw):\n{checks}    return _pys_orig_{name}(*_a, **_kw)\n",
+                    name = hf.name,
+                    checks = checks.join("")
+                ));
+            }
+        }
+    }
+
+    let mut python_source = header;
+    python_source.push_str(&body);
+    if !python_source.ends_with('\n') {
+        python_source.push('\n');
+    }
+    python_source.push_str(&footer);
+
+    TransformedPython {
+        python_source,
+        header_line_count,
+        source_map: sm,
+    }
+}

@@ -1,0 +1,175 @@
+# PyStrict (`pys`) — Living Project Index & Verification Ledger
+
+> **Purpose:** Complements `Git` for `/home/sahang/Desktop/pystrict`.
+> Use `Git` (`git status`, `git diff`, `git commit`) for line-level diffs, rollbacks, and branching; use this file as a fast architectural map (module roles, public symbols, task checklist, and test verification status). Update Sections 1, 2, 3, and 5 before committing verified changes.
+> **Safety Rule:** NEVER run `git restore` (or `git checkout -- <file>` / `git reset --hard`) without explicit user approval.
+
+---
+
+## 0. Fast Integrity Check (`Git` + `SHA-256` Fallback)
+
+When `.git` is initialized, check working-tree changes with:
+```bash
+git status -s && git diff --stat
+```
+To verify file checksums independently of Git against **Section 3 (File & Symbol Registry)**, run:
+```bash
+sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs examples/* tests/*.rs 2>/dev/null | awk '{print substr($1,1,12), $2}'
+```
+
+---
+
+## 1. Current Project Snapshot
+
+- **Project:** `PyStrict` (binary: `pys`, library: `pystrict`)
+- **Architecture Version:** **`v0.1.0` Complete (Phases 1A, 1B, 2, 3, & 4 Delivered & Verified)**
+- **Workspace Root:** `/home/sahang/Desktop/pystrict`
+- **Current Active Phase:** **All 4 Phases Complete (`27 / 27` tasks verified)**
+- **Last Build / Test Status:**
+  - `cargo test`: **32 passed, 0 failed, 0 warnings** (`5` unit + `10` Phase 1A + `5` Phase 1B + `6` Phase 2 + `2` Phase 3 + `4` Phase 4)
+  - `cargo build --release`: **Passed (`0` warnings)** → `./target/release/pys`
+  - `python3 benchmarks/bench.py` (2M iters vs CPython 3.14.4): `sum_sq` **`77.7x`**, `par_sum_sq` **`104.2x`**, `dot_f64` **`49.1x`**, `struct_loop` **`178.6x`**
+  - `todo!()` audit: **0 occurrences**
+- **Last Updated:** `2026-12-18`
+- **Measured Host Environment:**
+  - OS & Kernel: Linux `x86_64-linux-gnu` (`AVX2 + FMA`), Kernel `7.0.0-44-generic` (Landlock ABI v8 + unprivileged Seccomp-BPF)
+  - Rust: `rustc 1.100.1` / `cargo 1.100.1`
+  - Python Runtime: `Python 3.14.4` (embedded via `PyO3 0.30.1` + dynamic `sysconfig` `build.rs`)
+  - C++20 Compilers: `g++ 15.2.0` (`130ms` `-O3` `.so`), `clang++ 21.1.8` (`280ms`)
+
+---
+
+## 2. Master Task Checklist (`27 / 27` Verified)
+
+### Phase 1A: Rock-Solid Compiler Core, Lexer-Exact `PY314` Frontend, Real-Python HIR & PEP-649-Safe Python
+- [x] **`P1A-01`** Initialize `Cargo.toml` (pinned `ruff_python_parser = "=0.0.24"`), `src/lib.rs`, `src/main.rs`, `src/cli.rs`
+- [x] **`P1A-02`** Implement `src/source_map.rs` (UTF-8 byte ↔ Unicode char-col tested on Lao `ພາສາລາວ`) & `src/diagnostics.rs` (`E001`–`E012`, `FixPatch`, `--fix`, `--json`)
+- [x] **`P1A-03`** Implement `src/project/` (`config.rs`, `cache_db.rs`, `scaffold.rs` for `pys init`)
+- [x] **`P1A-04`** Implement `src/frontend/preprocessor.rs` (lexer-verified 0-byte-shift `interface Name` → `class     Name`) & `src/frontend/parser.rs` (`PythonVersion::PY314`)
+- [x] **`P1A-05`** Implement `src/frontend/types.rs`, `src/frontend/stubs.rs`, & `src/frontend/type_checker.rs`
+- [x] **`P1A-06`** Implement `src/ir/hir.rs`, `src/ir/effects.rs` (enforced `@pure`/`@allow` `E011`), `src/ir/analysis.rs` (`E012` `par_range`), & `src/ir/explain.rs`
+- [x] **`P1A-07`** Implement `src/backend_py/transformer.rs` (Zero-Cost internal erasure, PEP-649-safe `TypedDict` rewrite, `parse_json[T]`, `schema_of[T]`) & `src/backend_py/emitter_py.rs`
+- [x] **`P1A-08`** Implement `src/runtime/executor.rs`, `llms.txt`, `examples/valid.pys`, `examples/type_error.pys`, `examples/legacy.py`
+- [x] **`P1A-09`** Write & verify `tests/phase1a_core.rs` (`9/9` passed)
+
+### Phase 1B: Day-1 `.py`+`.pys` AI-Native Tooling & Landlock+Seccomp Kernel Sandbox
+- [x] **`P1B-01`** Implement `src/runtime/sandbox.rs` (child `pre_exec` Landlock + Seccomp-BPF blocking UDP/TCP/UNIX + `env_clear` + `rlimit` + `ctypes` audit hook)
+- [x] **`P1B-02`** Implement `src/ai/context_slicer.rs` (`.py` & `.pys`) & `src/ai/schema_gen.rs` (`mcp`, `openai`, `gemini`)
+- [x] **`P1B-03`** Implement `src/ai/fuzzer.rs` (`pys test --fuzz`) & `src/ai/mcp_server.rs` (`pys mcp` with unified `[Type + Effect + Perf-Tier]` `check_virtual`)
+- [x] **`P1B-04`** Write & verify `tests/phase1b_ai_sandbox.rs` (`5/5` passed)
+
+### Phase 2: Bit-Exact C++20 SIMD Codegen, Safe-Trap ABI, Zero-Copy Buffers/Strings & Per-Region Cache
+- [x] **`P2-01`** Implement `src/codegen/abi.rs` (`PysTrapInfo`, `PysStrView`, `PysSlice*`, bit-exact math helpers)
+- [x] **`P2-02`** Implement `src/codegen/cpp_gen.rs` (packed C++20 `struct` lowering for `interface`, `pys_floordiv`/`pys_pymod`, `-ffp-contract=off`, `std::llrint`, checked `shl`/`shr`/`pow`, `pys inspect --target cpp`)
+- [x] **`P2-03`** Implement `src/codegen/compiler.rs` (`g++`-first per-region cache + Tier-3 `PYS_NO_CXX=1` fallback)
+- [x] **`P2-04`** Implement `src/codegen/bridge.rs` & hybrid `src/runtime/executor.rs`
+- [x] **`P2-05`** Create `examples/hot_loop.pys` & verify `tests/phase2_codegen.rs` (`4/4` passed)
+
+### Phase 3: Embedded CPython (`PyO3 0.30.1`), Multi-File `.pys` Hook & Rust Native Stdlib Shims
+- [x] **`P3-01`** Create dynamic `sysconfig` `build.rs` & `src/runtime/embedded_py.rs` (`PyO3 0.30.1` in-process runner)
+- [x] **`P3-02`** Implement `sys.meta_path` multi-file `.pys` import hook backed by `pys_native.compile_pys_module`
+- [x] **`P3-03`** Implement `src/runtime/native_stdlib.rs` (`pys_native`: `json_loads`, `sha256_hex_py`, `read_text`, `compile_pys_module`)
+- [x] **`P3-04`** Write & verify `tests/phase3_runtime.rs` (`2/2` passed)
+
+### Phase 4: Portable `pys build`, `.venv`-Native `pys add`, `pys fmt` & Incremental `pys lsp`
+- [x] **`P4-01`** Implement `src/backend_py/formatter.rs` (`pys fmt`)
+- [x] **`P4-02`** Implement `src/runtime/pkg_manager.rs` (`pys add`: `uv`/`pip` `.venv` delegation)
+- [x] **`P4-03`** Implement `src/codegen/bundler.rs` (`pys build --target-cpu=portable|native`)
+- [x] **`P4-04`** Implement `src/lsp/server.rs` (`pys lsp` stdio Language Server with diagnostics & hover)
+- [x] **`P4-05`** Write & verify `tests/phase4_tooling.rs` (`3/3` passed) & `README.md`
+
+---
+
+## 3. File & Symbol Registry (67 Verified Files)
+
+| Path | Phase | Status | Lines | SHA-256 (12) | Key Public Symbols / Purpose |
+|---|---|---|---:|---|---|
+| `PLAN.md` | P0 | `verified` | 75 | `958c5bf9fa0f` | Architecture, verified host decisions, `v0.1.0` status & `Git`+Index workflow |
+| `PROJECT_INDEX.md` | P0 | `verified` | — | *(self)* | Living architecture/symbol index & verification ledger (paired with `Git`) |
+| `Cargo.toml` | P1A–P3 | `verified` | 30 | `0a91677034a3` | `pystrict` (lib), `pys` (bin), pinned `ruff_python_parser = "=0.0.24"`, `landlock`, `pyo3 0.30.1` |
+| `build.rs` | P3 | `verified` | 36 | `9100f646a4a5` | Dynamic `python3` `sysconfig` `INSTSONAME` → `OUT_DIR/LDLIBRARY` symlink |
+| `README.md` | P4 | `verified` | 101 | `fa70cbaeeac7` | Grounded README with benchmarks, usage, VS Code extension & current limitations |
+| `LICENSE` | P4 | `verified` | 21 | `e76be56527cb` | MIT License |
+| `.gitignore` | P4 | `verified` | 16 | `358070526953` | Ignores `/target/`, `.venv/`, `__pycache__/`, `*.so`, `.pys/` |
+| `install.sh` | P4 | `verified` | 19 | `648c5cc9b715` | POSIX installer building/installing `pys` into `~/.local/bin/pys` |
+| `.github/workflows/ci.yml` | P4 | `verified` | 28 | `ff891b989467` | GitHub Actions CI (`cargo check`, `cargo test`, release build & smoke checks) |
+| `.github/workflows/release.yml` | P4 | `verified` | 39 | `d98e85ca40d2` | GitHub Actions tag release workflow (`v*`) for Linux & macOS tarballs |
+| `editors/vscode/package.json` | P4 | `verified` | 51 | `fb116062c3c5` | VS Code / Cursor `.pys` language & grammar manifest |
+| `editors/vscode/language-configuration.json` | P4 | `verified` | 28 | `c6b47cb541b5` | Brackets, comments & indentation rules for `.pys` |
+| `editors/vscode/syntaxes/pystrict.tmLanguage.json` | P4 | `verified` | 26 | `d91b181f26ce` | TextMate grammar highlighting `interface`, prelude types & decorators |
+| `editors/vscode/README.md` | P4 | `verified` | 10 | `9ac6c175db89` | Local installation guide for VS Code / Cursor `.pys` extension |
+| `benchmarks/bench.py` | P4 | `verified` | 135 | `c9c2db0e676d` | Reproducible benchmark script (`pys run` vs `python3`) |
+| `llms.txt` | P1A | `verified` | 57 | `4c8e570f774b` | Compact CLI & `.pys` syntax reference embedded via `include_str!` |
+| `src/main.rs` | P1A | `verified` | 5 | `289cf367f227` | `main() -> ExitCode` |
+| `src/lib.rs` | P1A–P4 | `verified` | 13 | `73a8067ce852` | Public exports + `LLMS_SPEC` |
+| `src/cli.rs` | P1A–P4 | `verified` | 653 | `b7adaab93747` | All 15 CLI subcommands (`check`, `run`, `test`, `context`, `schema`, `mcp`, `explain`, `inspect`, `emit-py`, `init`, `docs`, `fmt`, `add`, `build`, `lsp`) |
+| `src/source_map.rs` | P1A | `verified` | 138 | `5068d2589b58` | `SourcePos`, `SourceMap` (UTF-8 byte ↔ Unicode char-col & traceback line map) |
+| `src/diagnostics.rs` | P1A | `verified` | 245 | `b77447aa2031` | `ErrorCode` (`E001`..`E012`), `FixPatch`, `CheckReport`, `apply_fix_patches()` |
+| `src/project/mod.rs` | P1A | `verified` | 3 | `e2ab8cffced0` | Project module exports |
+| `src/project/config.rs` | P1A | `verified` | 145 | `2e1b9c1e7e9e` | `ProjectConfig`, `TargetCpu`, `has_strict_pragma()`, `resolve_python_interpreter()` |
+| `src/project/cache_db.rs` | P1A | `verified` | 93 | `6d265cdbc719` | `sha256_hex()`, `compute_transitive_key()`, `IncrementalCache` |
+| `src/project/scaffold.rs` | P1A | `verified` | 75 | `0e7c36b240d7` | `init_project()` (`pys.toml`, `.vscode/settings.json`, `.mcp.json`, `AGENTS.md`) |
+| `src/frontend/mod.rs` | P1A | `verified` | 111 | `05fb09081105` | `compile_source()` full frontend + HIR + effects + region analysis pipeline |
+| `src/frontend/preprocessor.rs` | P1A | `verified` | 126 | `1a6e7421bcd1` | Lexer-verified 0-byte-shift `preprocess_pys()` |
+| `src/frontend/parser.rs` | P1A | `verified` | 68 | `fe52e0fdfbad` | `parse_module_py314()` (`ruff_python_parser = "=0.0.24"`, `PY314`) |
+| `src/frontend/types.rs` | P1A | `verified` | 375 | `075b02757ebc` | `PysType` (`Awaitable`, `subtract`), `ObjectShape`, `FunctionSig`, `TypeEnv` |
+| `src/frontend/stubs.rs` | P1A | `verified` | 189 | `571e278182b6` | `StubLoader` (`.pys`/`.py`/`.pyi` & `.venv` site-packages) |
+| `src/frontend/type_checker.rs` | P1A | `verified` | 1919 | `bac54592a782` | `check_and_build_hir()` (`isinstance` narrowing, `async`/`await`, `Expr::Dict` shapes) |
+| `src/ir/mod.rs` | P1A | `verified` | 4 | `6202827b8bec` | IR module exports |
+| `src/ir/hir.rs` | P1A | `verified` | 98 | `dd812d32ebef` | `HirModule`, `ModuleHashes`, `CallTrust`, `HirFunction`, `InlineShapeSpan` |
+| `src/ir/effects.rs` | P1A | `verified` | 502 | `9c172e4f57e1` | `EffectKind`, `analyze_effects()` (transitive `@pure`/`@allow` `E011`) |
+| `src/ir/analysis.rs` | P1A | `verified` | 328 | `c2af5f35272d` | `ExecTier`, `analyze_hir_regions()` (including `list[Interface]`), `E012` `par_range` race verifier |
+| `src/ir/explain.rs` | P1A | `verified` | 77 | `6e589ad3bf97` | `ExplainReport`, `build_explain_report()`, human & JSON formatters |
+| `src/backend_py/mod.rs` | P1A–P4 | `verified` | 3 | `a397c8e38cee` | Python backend exports |
+| `src/backend_py/transformer.rs` | P1A | `verified` | 357 | `4b9be26d83ed` | `emit_runtime_python()` (zero-cost erasure, PEP 649 `TypedDict` rewrite, `parse_json[T]` auto-routing `pys_native.json_loads`) |
+| `src/backend_py/emitter_py.rs` | P1A | `verified` | 61 | `0a216a2c6d53` | `emit_distributable_py_and_pyi()` (`pys emit-py`) |
+| `src/backend_py/formatter.rs` | P4 | `verified` | 51 | `7194458359b3` | `format_pys_source()` (`pys fmt`) |
+| `src/ai/mod.rs` | P1B | `verified` | 4 | `fed6e839dce2` | AI-Native module exports |
+| `src/ai/context_slicer.rs` | P1B | `verified` | 203 | `9a0fbed2a8bf` | `slice_symbol_context()` (`.py` & `.pys` AST slice + blast radius) |
+| `src/ai/schema_gen.rs` | P1B | `verified` | 157 | `04fff852abee` | `synthesize_module_schemas()` (`mcp`, `openai`, `gemini`) |
+| `src/ai/fuzzer.rs` | P1B | `verified` | 191 | `0a37c48c1b26` | `run_type_directed_fuzzer()` (`pys test --fuzz`) |
+| `src/ai/mcp_server.rs` | P1B | `verified` | 244 | `07082f20d3b4` | `handle_mcp_request()`, `run_mcp_stdio_server()` (`pys mcp`) |
+| `src/codegen/mod.rs` | P2–P4 | `verified` | 5 | `5a135dab3351` | Codegen module exports |
+| `src/codegen/abi.rs` | P2 | `verified` | 178 | `f9597495eeb4` | `NativeType` (`Struct`, `StructVal`, `SliceStruct`), `NativeFuncSpec`, headerless `CPP_PREAMBLE` |
+| `src/codegen/cpp_gen.rs` | P2 | `verified` | 924 | `5a67c5191125` | `generate_cpp_regions()` (packed structs & `list[Interface]` slices, `static inline` helpers, multi-core `par_range`, bit-exact math) |
+| `src/codegen/compiler.rs` | P2 | `verified` | 148 | `36df943fc12b` | `detect_cxx()`, `compile_or_load_region()` (`g++`-first `-pthread`, per-region cache, Tier-3 fallback) |
+| `src/codegen/bridge.rs` | P2 | `verified` | 218 | `3b4eda3a9682` | `build_native_bridge()` ($O(1)$ buffer, `SliceStruct`, `PyUnicode_AsUTF8AndSize`, trap → exception) |
+| `src/codegen/bundler.rs` | P4 | `verified` | 161 | `fca52e575e02` | `build_standalone()` (portable SIMD + embedded base64 `.so` runtime extractor, zero hardcoded paths) |
+| `src/runtime/mod.rs` | P1A–P4 | `verified` | 5 | `c8ba612ea0bb` | Runtime module exports |
+| `src/runtime/executor.rs` | P1A–P2 | `verified` | 343 | `05dfc384ae60` | `execute_file()`, `run_test_suite()`, `remap_traceback()` |
+| `src/runtime/sandbox.rs` | P1B | `verified` | 336 | `09aa782771cf` | `execute_in_sandbox()` (child `pre_exec` Landlock + `x86_64`/`aarch64` Seccomp-BPF + `env_clear` + `rlimit`) |
+| `src/runtime/embedded_py.rs` | P3 | `verified` | 190 | `433aa3545e2d` | `execute_embedded()` (`PyO3 0.30.1` + `sys.meta_path` `.pys` import hook) |
+| `src/runtime/native_stdlib.rs` | P3 | `verified` | 100 | `575d94cc107c` | `#[pymodule] pys_native` (`json_loads`, `sha256_hex_py`, `read_text`, `compile_pys_module`) |
+| `src/runtime/pkg_manager.rs` | P4 | `verified` | 80 | `8b9ee127fa94` | `add_packages()` (`uv` / `pip` `.venv` delegation) |
+| `src/lsp/mod.rs` | P4 | `verified` | 1 | `faae9312adfb` | LSP module exports |
+| `src/lsp/server.rs` | P4 | `verified` | 294 | `bdd6ea47800c` | `handle_lsp_message()`, `CachedDocument` incremental `sig_sha256` multi-file workspace cache |
+| `examples/valid.pys` | P1A | `verified` | 43 | `3627056e0420` | `interface`, `{k: T}`, PEP 701, Lao UTF-8, `f64_array`, `parse_json`, `schema_of` |
+| `examples/type_error.pys` | P1A | `verified` | 26 | `da86e2ca77a0` | Exercises `E001`, `E002`, `E003`, `E004`, `E007`, `E011` + `FixPatch` |
+| `examples/legacy.py` | P1A | `verified` | 14 | `e200db31d375` | Standard dynamic `.py` + native-eligible typed loop |
+| `examples/hot_loop.pys` | P2 | `verified` | 73 | `34fb94716208` | Native `sum_sq`, BigInt overflow, `f64_array`, `Point` struct, `-7//2`, `-ffp-contract=off`, `round(2.5)`, `1<<65` |
+| `tests/phase1a_core.rs` | P1A | `verified` | 260 | `f9e77a750067` | 10 end-to-end Phase 1A tests (including `isinstance` narrowing & `async`/`await`) |
+| `tests/phase1b_ai_sandbox.rs` | P1B | `verified` | 184 | `ea05fba3c151` | 5 end-to-end Phase 1B AI & Landlock+Seccomp sandbox tests |
+| `tests/phase2_codegen.rs` | P2 | `verified` | 247 | `1ff9b480d34c` | 6 end-to-end Phase 2 tests (bit-exact math, traps, cache, multi-core `par_range`, `static inline` helper, `list[Interface]` slice) |
+| `tests/phase3_runtime.rs` | P3 | `verified` | 52 | `8b8e36064cdb` | 2 end-to-end Phase 3 embedded `PyO3`, multi-file `.pys` & `pys_native.json_loads` auto-routing tests |
+| `tests/phase4_tooling.rs` | P4 | `verified` | 162 | `8cc2fdb313fe` | 4 end-to-end Phase 4 `fmt`, self-contained portable `build`, `lsp` hover & incremental `sig_sha256` workspace tests |
+
+---
+
+## 4. Canonical Error Code Registry (`src/diagnostics.rs`)
+
+`E001` TypeMismatch · `E002` IncompatibleReassignment · `E003` MissingTypeAnnotation · `E004` InterfaceFieldError · `E005` UndefinedSymbol · `E006` ArityMismatch · `E007` InvalidSubscript · `E008` SyntaxError · `E009` RuntimeValidationError · `E010` ImportResolutionError · `E011` CapabilityViolation · `E012` ParallelSafetyError.
+
+---
+
+## 5. Append-Only Change & Verification Ledger
+
+| Date (Local) | Session / Task | Action & Files Touched | Summary | Verification Result |
+|---|---|---|---|---|
+| `2026-12-17 14:16` | `P0-AUDIT` | Created `PLAN.md`, `PROJECT_INDEX.md` | Initial host toolchain audit. | `exit 0`. |
+| `2026-12-17 16:52` | `P0-MOAT-V8` | Finalized `PLAN.md` (`ae5e5b0dde33`), `PROJECT_INDEX.md` | Empirical verification & 4 irreplaceable moats locked. | All probes `exit 0`. |
+| `2026-12-17 17:16` | `P1A-P4-ALL` | Implemented all 57 workspace files (`src/`, `build.rs`, `Cargo.toml`, `llms.txt`, `README.md`, `examples/`, `tests/`) | Delivered full Phases 1A, 1B, 2, 3, and 4 with zero `todo!()` macros. | `cargo test`: **28/28 passed**. |
+| `2026-12-18 08:06` | `P4-GITHUB-READY` | Updated `cpp_gen.rs`, `compiler.rs`, `bundler.rs`, `phase2_codegen.rs`, `phase4_tooling.rs`, `README.md`; created `benchmarks/bench.py`, `.gitignore`, `LICENSE`, `.github/workflows/ci.yml` | Closed all 5 pre-launch gaps: multi-core `par_range`, `static inline` helpers, embedded-`.so` portable `pys build`, live benchmarks, and GitHub OSS kit. | `cargo test`: **29/29 passed**. |
+| `2026-12-18 08:13` | `P4-DOCS-TONE` | Updated `README.md`, `PLAN.md`, `llms.txt`, `PROJECT_INDEX.md` | Rewrote docs in a natural, grounded engineering tone. | `exit 0`. |
+| `2026-12-18 08:21` | `P4-COMPLETE` | Updated `abi.rs`, `cpp_gen.rs`, `bridge.rs`, `analysis.rs`, `transformer.rs`, `types.rs`, `lsp/server.rs`, `tests/phase2_codegen.rs`, `tests/phase3_runtime.rs`, `tests/phase4_tooling.rs`, `README.md`, `PLAN.md`, `PROJECT_INDEX.md` | Completed all 3 remaining items while keeping crate at `0.1.0`: `list[Interface]` C++20 lowering, `parse_json[T]` auto-routing to `pys_native.json_loads`, and incremental multi-file `sig_sha256` LSP cache. | `cargo test`: **31/31 passed (0 warnings)**; `cargo build --release`: **passed**. |
+| `2026-12-18 08:25` | `P4-WORKFLOW` | Updated `PLAN.md`, `PROJECT_INDEX.md` | Paired `Git` + `PROJECT_INDEX.md` workflow and forbade unilateral `git restore`. | `sha256sum` verified. |
+| `2026-12-18 08:34` | `P4-POLISH` | Updated `types.rs`, `type_checker.rs`, `sandbox.rs`, `phase1a_core.rs`, `README.md`, `PROJECT_INDEX.md`; created `editors/vscode/*`, `install.sh`, `.github/workflows/release.yml`; initialized Git repo | Added `isinstance()` union narrowing, `async def`/`await` `Awaitable[T]` checking, Linux `aarch64` Seccomp-BPF support, VS Code/Cursor `.pys` extension & TextMate grammar, `install.sh`, GitHub Release workflow, and clean initial Git commit. | `cargo test`: **32/32 passed (0 warnings)**; `cargo build --release`: **passed**. |

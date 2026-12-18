@@ -1,0 +1,148 @@
+use crate::codegen::cpp_gen::GeneratedCppRegion;
+use crate::project::cache_db::{sha256_hex, IncrementalCache};
+use crate::project::config::TargetCpu;
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::process::Command;
+
+#[derive(Debug, Clone)]
+pub struct CppToolchain {
+    pub program: String,
+    pub extra_args: Vec<String>,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompiledArtifact {
+    pub py_name: String,
+    pub c_symbol: String,
+    pub so_path: PathBuf,
+    pub cache_hit: bool,
+    pub compiler_id: String,
+}
+
+/// Auto-detect C++20 compiler in empirically measured speed order:
+/// `PYS_CXX` env override -> `g++` (130ms) -> `clang++` (280ms) -> `zig c++`.
+/// Returns `None` if `PYS_NO_CXX=1` or no compiler is installed (graceful Tier-3 Python fallback!).
+pub fn detect_cxx() -> Option<CppToolchain> {
+    if std::env::var("PYS_NO_CXX").as_deref() == Ok("1") {
+        return None;
+    }
+    if let Ok(custom) = std::env::var("PYS_CXX") {
+        if !custom.trim().is_empty() {
+            return Some(CppToolchain {
+                program: custom.clone(),
+                extra_args: vec![],
+                id: custom,
+            });
+        }
+    }
+    for (prog, extra) in [
+        ("g++", vec![]),
+        ("clang++", vec![]),
+        ("zig", vec!["c++".to_string()]),
+    ] {
+        let mut cmd = Command::new(prog);
+        cmd.args(&extra).arg("--version");
+        if let Ok(out) = cmd.output() {
+            if out.status.success() {
+                let first_line = String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .next()
+                    .unwrap_or(prog)
+                    .to_string();
+                return Some(CppToolchain {
+                    program: prog.to_string(),
+                    extra_args: extra,
+                    id: first_line,
+                });
+            }
+        }
+    }
+    None
+}
+
+fn cpu_fingerprint(target: TargetCpu) -> String {
+    match target {
+        TargetCpu::Portable => "portable-x86_64".to_string(),
+        TargetCpu::Native => format!("native-{}", std::env::consts::ARCH),
+    }
+}
+
+/// Compile or load cached `.so` artifact for a single native region (`~/.pys/cache/<cpu_fp>_<sha256>/`).
+/// Per-region caching guarantees `0ms` recompilation when caller glue (`main()`) changes!
+pub fn compile_or_load_region(
+    region: &GeneratedCppRegion,
+    target_cpu: TargetCpu,
+) -> Result<Option<CompiledArtifact>> {
+    let cpu_fp = cpu_fingerprint(target_cpu);
+    let compiler = detect_cxx();
+    let compiler_id = compiler
+        .as_ref()
+        .map(|c| c.id.as_str())
+        .unwrap_or("prebuilt-only");
+
+    let key_input = format!(
+        "v8|{}|{}|{}|{}",
+        cpu_fp,
+        if region.spec.fast_math { "fast" } else { "strict-fp" },
+        compiler_id,
+        region.cpp_source
+    );
+    let hash = sha256_hex(key_input.as_bytes());
+    let dir = IncrementalCache::cache_root().join(format!("{}_{}", cpu_fp, &hash[..24]));
+    let so_path = dir.join("libregion.so");
+
+    // Tier 1: Cached precompiled `.so` exists -> instant load even on compiler-less hosts!
+    if so_path.is_file() {
+        return Ok(Some(CompiledArtifact {
+            py_name: region.spec.py_name.clone(),
+            c_symbol: region.spec.c_symbol.clone(),
+            so_path,
+            cache_hit: true,
+            compiler_id: compiler_id.to_string(),
+        }));
+    }
+
+    // Tier 3: No C++ compiler installed -> graceful zero-error fallback to Python!
+    let Some(cxx) = compiler else {
+        return Ok(None);
+    };
+
+    // Tier 2: Compile C++20 shared library with `-ffp-contract=off` (unless `@fast_math`)
+    std::fs::create_dir_all(&dir)?;
+    let cpp_path = dir.join("region.cpp");
+    std::fs::write(&cpp_path, &region.cpp_source)?;
+
+    let mut cmd = Command::new(&cxx.program);
+    cmd.args(&cxx.extra_args)
+        .arg("-std=c++20")
+        .arg("-O3")
+        .arg("-pthread")
+        .arg("-shared")
+        .arg("-fPIC");
+
+    if target_cpu == TargetCpu::Native {
+        cmd.arg("-march=native");
+    }
+    if !region.spec.fast_math {
+        cmd.arg("-ffp-contract=off");
+    }
+
+    cmd.arg(&cpp_path).arg("-o").arg(&so_path);
+
+    let out = cmd.output()?;
+    if !out.status.success() {
+        let _ = std::fs::remove_file(&so_path);
+        return Ok(None);
+    }
+
+    Ok(Some(CompiledArtifact {
+        py_name: region.spec.py_name.clone(),
+        c_symbol: region.spec.c_symbol.clone(),
+        so_path,
+        cache_hit: false,
+        compiler_id: cxx.id,
+    }))
+}

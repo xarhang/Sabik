@@ -1,0 +1,43 @@
+interface User:
+    name: str  # User display name
+    age: int   # Age in years
+    email: str | None = None
+
+@pure
+def format_user(u: { name: str, age: int }) -> str:
+    return f"{u["name"]} ({u["age"]})"
+
+@pure
+def sum_squares(n: int) -> int:
+    total = 0
+    for i in range(n):
+        total += i * i
+    return total
+
+@pure
+def dot_product(a: f64_array, b: f64_array) -> float:
+    acc = 0.0
+    for i in range(len(a)):
+        acc += a[i] * b[i]
+    return acc
+
+def greet_optional(label: str | None) -> str:
+    if label is not None:
+        return "ສະບາຍດີ " + label
+    return "ສະບາຍດີ ແຂກ"
+
+interface = "eth0"  # Variable named `interface` must never collide with `interface Name:`
+
+user: User = {"name": "Somsak", "age": 28}
+parsed: User = parse_json[User]('{"name": "Boun", "age": 31}')
+schema = schema_of[User]()
+xs = f64_array([1.5, 2.5, 3.0])
+ys = f64_array([2.0, 4.0, 1.0])
+
+print(format_user(user))
+print(format_user(parsed))
+print(greet_optional("ພາສາລາວ"))
+print("sum_sq:", sum_squares(10))
+print("dot:", dot_product(xs, ys))
+print("iface_var:", interface)
+print("schema_props:", sorted(schema["properties"].keys()))

@@ -1,0 +1,101 @@
+# PyStrict (`pys`)
+
+A Rust-based CLI, static type checker, and hybrid C++20 hot-loop compiler for Python 3.12+.
+
+PyStrict works on standard `.py` files as well as `.pys` files (which add `interface` declarations, inline `{ key: type }` annotations, strict-by-default checking, and an auto-imported typing prelude). Anything `.pys` compiles can also be exported back to plain `.py` and `.pyi` files via `pys emit-py`.
+
+---
+
+## What it does
+
+- **Static checking for `.pys` and `.py` (`pys check`):** Uses `ruff_python_parser` (`Python 3.14` target) to check annotations, variable reassignment, structural `interface` / inline object shapes, `None` and `isinstance()` union narrowing, and `async def`/`await` types. Outputs human-readable diagnostics or JSON (`--json`) with optional in-place fixes (`--fix`) and in-memory checking (`--stdin --as <path>`).
+- **Selective C++20 compilation for numeric loops (`pys run`):** Pure functions containing numeric loops, contiguous typed arrays (`i64_array`, `f64_array`, `memoryview`, NumPy buffers), scalar `interface` or `list[Interface]` parameters, or `par_range` loops are compiled to C++20 shared libraries (`g++` / `clang++` / `zig c++`) and cached per function region under `~/.pys/cache/`. Dynamic Python code and non-loop functions continue running normally on CPython.
+- **Python-compatible math semantics in compiled loops:**
+  - Uses `-ffp-contract=off` by default so floating-point arithmetic matches CPython IEEE-754 rounding (`0.1 * 10 + -1 == 0.0`).
+  - Matches Python negative floor division and modulo (`-7 // 2 == -4`, `-7 % 2 == 1`) and ties-to-even `round(2.5) == 2`.
+  - Checks `int64` arithmetic with `__builtin_*_overflow` and falls back to Python's arbitrary-precision `int` on overflow (including `INT64_MIN // -1` and large left shifts).
+  - Translates division by zero, out-of-bounds indexing, and negative bit-shifts into standard Python `ZeroDivisionError`, `IndexError`, and `ValueError` exceptions instead of crashing.
+- **Boundary validation & schema generation:** Statically verified internal `.pys` calls skip redundant runtime type wrappers; untrusted entrypoints and `parse_json[User](raw)` validate against compile-time schema tables (automatically using Rust `serde_json` via `pys_native.json_loads` in `--embedded` mode). `pys schema` exports JSON Schema definitions for `mcp`, `openai`, and `gemini` tool/structured-output formats.
+- **Static capability annotations & Linux sandbox:** Functions marked `@pure` or `@allow("fs_read")` are checked transitively across the call graph (`E011`). On Linux, `pys run --sandbox` executes code in an isolated child process with scrubbed environment variables, POSIX `rlimit` caps, Landlock filesystem/TCP rules, Seccomp-BPF socket filtering (blocking UDP/TCP/UNIX sockets when `--allow-net` is omitted), and a `ctypes`/`cffi` import audit hook.
+- **Editor & coding-agent tooling:** Includes a stdio LSP server (`pys lsp`), a stdio MCP server (`pys mcp`), AST/signature context slicing (`pys context <file:symbol>`), code inspection (`pys inspect --target py|cpp`), type-directed boundary fuzzing (`pys test --fuzz`), a formatter (`pys fmt`), and a standalone bundler (`pys build`).
+
+---
+
+## Benchmarks
+
+Reproducible locally with `python3 benchmarks/bench.py` after building the release binary.
+Measured on Linux `x86_64` (AVX2) against `CPython 3.14.4` (warm `.pys` cache, 2,000,000 iterations each):
+
+| Workload | CPython 3.14.4 | `pys run` (warm cache) | Speedup |
+|---|---:|---:|---:|
+| `sum_sq` (checked `int64` loop) | `83.94 ms` | `1.08 ms` | `77.7x` |
+| `par_sum_sq` (`par_range` multi-thread) | `84.44 ms` | `0.81 ms` | `104.2x` |
+| `dot_f64` (`f64_array` buffer) | `115.33 ms` | `2.35 ms` | `49.1x` |
+| `struct_loop` (`interface Point` loop) | `264.26 ms` | `1.48 ms` | `178.6x` |
+
+Note: These benchmarks measure pure CPU-bound loops where C++20 codegen applies. First-run cold compilation invokes `g++`/`clang++` (~130–280 ms per uncached region). I/O-bound, database, or dynamic Python workloads run at normal CPython speed.
+
+---
+
+## Installation & Usage
+
+Requirements: Rust (`cargo`), Python 3.12+ (tested on 3.14), and optionally `g++` or `clang++` for native C++20 loop compilation (without a C++ compiler, `pys` falls back cleanly to Python).
+
+```bash
+# Build release binary (or run ./install.sh to install into ~/.local/bin/pys)
+cargo build --release
+```
+
+For `.pys` syntax highlighting in VS Code / Cursor, see [editors/vscode/README.md](./editors/vscode/README.md).
+
+Common commands:
+
+```bash
+# Type-check a file
+./target/release/pys check examples/valid.pys --json
+./target/release/pys check examples/type_error.pys --json
+
+# Run .pys or standard .py files
+./target/release/pys run examples/valid.pys
+./target/release/pys run examples/hot_loop.pys
+./target/release/pys run examples/legacy.py
+
+# Run in-process with embedded CPython (PyO3) and multi-file .pys import hook
+./target/release/pys run --embedded examples/valid.pys
+
+# Run inside the Linux child-process sandbox
+./target/release/pys run --sandbox examples/valid.pys
+
+# Inspect execution tiers, effects, and generated code
+./target/release/pys explain examples/hot_loop.pys
+./target/release/pys inspect examples/hot_loop.pys --target cpp
+
+# Export plain .py and .pyi files
+./target/release/pys emit-py examples/valid.pys --out-dir dist/
+
+# Build a self-contained executable (embeds compiled .so regions)
+./target/release/pys build examples/valid.pys -o ./valid_app
+
+# Coding-agent utilities
+./target/release/pys docs --llm
+./target/release/pys context examples/valid.pys:format_user
+./target/release/pys schema examples/valid.pys --target openai
+./target/release/pys test examples/valid.pys --fuzz
+```
+
+---
+
+## Current Limitations (`v0.1.0`)
+
+- **Sandbox platform support:** Kernel Landlock and Seccomp-BPF enforcement is Linux-only (`x86_64` and `aarch64`). On other platforms, only environment scrubbing and Python audit hooks apply.
+- **Package management:** `pys add` delegates to `uv` or `python3 -m pip` inside `.venv` rather than implementing a separate dependency resolver.
+- **Dynamic Python constructs:** Functions using `eval()`, runtime reflection, or arbitrary untyped objects fall back to CPython (`1x` speed) while keeping full compatibility.
+
+---
+
+## Documentation
+
+- [PLAN.md](./PLAN.md) — Architecture, design trade-offs, and roadmap.
+- [PROJECT_INDEX.md](./PROJECT_INDEX.md) — File/symbol registry and verification log.
+- [llms.txt](./llms.txt) — Compact CLI and `.pys` syntax reference.
+- [LICENSE](./LICENSE) — MIT License.

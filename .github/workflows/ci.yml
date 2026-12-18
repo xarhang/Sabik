@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Run cargo check
+        run: cargo check --all-targets
+      - name: Run full test suite
+        run: cargo test
+      - name: Build release binary & run smoke checks
+        run: |
+          cargo build --release
+          ./target/release/pys check examples/valid.pys --json
+          ./target/release/pys run examples/valid.pys
+          ./target/release/pys run examples/hot_loop.pys
+          ./target/release/pys explain examples/hot_loop.pys --json

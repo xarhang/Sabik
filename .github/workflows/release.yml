@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact: pys-linux-x86_64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact: pys-macos-aarch64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build release binary
+        run: cargo build --release
+      - name: Package tarball
+        run: |
+          mkdir -p dist
+          cp target/release/pys LICENSE README.md llms.txt dist/
+          tar -czf ${{ matrix.artifact }}.tar.gz -C dist .
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.artifact }}.tar.gz

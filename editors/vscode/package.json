@@ -1,0 +1,51 @@
+{
+  "name": "pystrict-vscode",
+  "displayName": "PyStrict (.pys)",
+  "description": "Syntax highlighting and language configuration for PyStrict (.pys) files",
+  "version": "0.1.0",
+  "publisher": "pystrict",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "pystrict",
+        "aliases": [
+          "PyStrict",
+          "pys"
+        ],
+        "extensions": [
+          ".pys"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "pystrict",
+        "scopeName": "source.pystrict",
+        "path": "./syntaxes/pystrict.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "PyStrict",
+      "properties": {
+        "pystrict.lsp.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the built-in `pys lsp` language server for `.pys` files."
+        },
+        "pystrict.lsp.path": {
+          "type": "string",
+          "default": "pys",
+          "description": "Path to the `pys` executable."
+        }
+      }
+    }
+  }
+}

@@ -238,6 +238,58 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
             <p><code>pys mcp</code> (<code>check_virtual</code>) returns type errors, <code>FixPatch</code> diffs, capability violations, and C++→Python tier regressions in one call without touching disk.</p>
           </article>
         </div>
+
+        <div class="section-head reveal" style="margin-top: 2.5rem; margin-bottom: 1.25rem;">
+          <h3>Where PyStrict fits vs. existing Python tools</h3>
+          <p class="section-sub">
+            PyStrict sits alongside <code>uv</code>, NumPy, PyTorch, and FastAPI rather than forcing a language rewrite. Its practical alternative is stitching separate tools together:
+          </p>
+        </div>
+
+        <div class="table-wrap reveal">
+          <table>
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Existing Tools</th>
+                <th>Where They Excel</th>
+                <th>What PyStrict (<code>pys</code>) Connects</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Type Checkers</strong></td>
+                <td><code>Pyright</code>, <code>Mypy</code>, <code>ty</code></td>
+                <td>Full <code>typeshed</code>, <code>ParamSpec</code>/<code>Protocol</code>, huge legacy repos</td>
+                <td>Feeds checked types into C++20 codegen, boundary erasure &amp; <code>@pure</code> checks</td>
+              </tr>
+              <tr>
+                <td><strong>Runtime Schemas</strong></td>
+                <td><code>Pydantic v2</code>, <code>instructor</code></td>
+                <td>Broad FastAPI ecosystem &amp; custom validators</td>
+                <td>Zero-cost internal calls + <code>parse_json[T]</code> + <code>pys schema</code> + compilable <code>interface</code> loops</td>
+              </tr>
+              <tr>
+                <td><strong>CPU Loops</strong></td>
+                <td><code>Numba</code>, <code>Cython</code>, <code>Codon</code></td>
+                <td>Mature array JIT / low-level <code>.pyx</code> C extensions</td>
+                <td>Compiles <code>interface</code> &amp; <code>list[Interface]</code> loops with BigInt overflow traps &amp; PyPI interop</td>
+              </tr>
+              <tr>
+                <td><strong>Sandboxes</strong></td>
+                <td><code>Docker</code>, <code>E2B</code> (Firecracker)</td>
+                <td>Multi-tenant cloud VM isolation</td>
+                <td><code>&lt;5ms</code> local Linux <code>Landlock</code> + <code>Seccomp-BPF</code> sandbox paired with compile-time <code>@pure</code></td>
+              </tr>
+              <tr>
+                <td><strong>Superset</strong></td>
+                <td><code>Mojo</code></td>
+                <td>Low-level GPU/AI kernel authoring</td>
+                <td>MIT single Rust binary on CPython/PyPI with clean exit to <code>.py</code>/<code>.pyi</code> (<code>pys emit-py</code>)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
 

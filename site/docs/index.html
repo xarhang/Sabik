@@ -57,7 +57,8 @@
       </button>
       <input id="docs-filter" class="docs-filter" type="search" placeholder="Filter sections inline..." aria-label="Filter sections inline">
       <ul class="docs-nav">
-        <li><a class="active" href="#install">1. Installation &amp; Editor Setup</a></li>
+        <li><a class="active" href="#positioning">0. Positioning &amp; Scope</a></li>
+        <li><a href="#install">1. Installation &amp; Editor Setup</a></li>
         <li><a href="#language">2. .pys Language Guide</a></li>
         <li><a href="#capabilities">3. @pure, @allow &amp; par_range</a></li>
         <li><a href="#cpp20">4. C++20 Compiler &amp; Parity</a></li>
@@ -70,6 +71,16 @@
 
     <main>
       <div id="docs-empty" class="docs-empty">No matching documentation sections found. Clear the filter box to show all sections.</div>
+
+      <section id="positioning" class="docs-section">
+        <h2>0. Positioning &amp; When to Use PyStrict</h2>
+        <p><code>PyStrict</code> (<code>pys</code>) is a TypeScript-style strict Python superset and shared-HIR (<code>HirModule</code>) toolchain built for <strong>AI engineering teams and Python compute modules</strong>. It runs alongside your existing <code>.venv</code>, <code>uv</code>, NumPy, PyTorch, and FastAPI setup with zero lock-in (<code>pys emit-py</code> exports plain <code>.py</code> + <code>.pyi</code> files at any time).</p>
+        <ul>
+          <li><strong>Use <code>.pys</code> when:</strong> you want strict static checking, <code>interface</code> structs shared across static checks / <code>parse_json[T]</code> / LLM tool schemas (<code>pys schema</code>), BigInt-safe C++20 struct loops, <code>@pure</code> capability contracts, in-RAM AI checks (<code>pys mcp</code>), or <code>&lt;5ms</code> Linux sandbox execution (<code>pys run --sandbox</code>).</li>
+          <li><strong>Keep standard <code>.py</code> when:</strong> you are running existing scripts or I/O-bound framework code (Django/FastAPI handlers); <code>pys run</code> executes standard <code>.py</code> unchanged at CPython speed.</li>
+          <li><strong>Not intended as:</strong> a blanket JIT for untyped legacy frameworks, a replacement for <code>uv</code>/PyPI, or a GPU kernel compiler replacing CUDA/PyTorch/Mojo.</li>
+        </ul>
+      </section>
 
       <section id="install" class="docs-section">
         <h2>1. Installation &amp; Editor Setup</h2>

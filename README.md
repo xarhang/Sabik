@@ -16,6 +16,17 @@ Because PyStrict keeps type, effect, and loop information inside a single `HirMo
 3. **Compile-time `@pure`/`@allow` + `<5ms` Linux kernel sandbox:** Capability contracts (`E011`) and child-process `Landlock` + `Seccomp-BPF` isolation protect untrusted tool execution without Docker overhead.
 4. **In-RAM AI verification (`pys mcp`):** Agents run `check_virtual` without writing temporary files and receive type errors, `FixPatch` edits, `@pure` violations, and C++→Python tier regressions in a single JSON response.
 
+### Where PyStrict Fits in the Ecosystem
+In practice, PyStrict does not try to replace `uv`, `PyTorch`, or `FastAPI`, nor does it act as a blanket JIT for untyped legacy frameworks. Its real-world alternative is a stacked pipeline of separate tools (`Pyright/ty + Pydantic + Cython/Numba + Docker`):
+
+| Category | Existing Tools | Where They Excel | What PyStrict (`pys`) Connects |
+|---|---|---|---|
+| **Type Checkers** | `Pyright`, `Mypy`, `ty` | Large legacy repos, `typeshed`, `ParamSpec`/`Protocol` | Keeps types alive after checking to drive C++20 loops, boundary checks & `@pure` |
+| **Schemas** | `Pydantic v2`, `instructor` | FastAPI integration & rich Python validators | Zero-cost internal calls + `parse_json[T]` + `pys schema` + compilable `interface` loops |
+| **CPU Loops** | `Numba`, `Cython`, `Codon` | Mature NumPy JIT / low-level `.pyx` C extensions | Compiles `interface` & `list[Interface]` loops with CPython BigInt overflow fallback |
+| **Sandboxes** | `Docker`, `E2B` (Firecracker) | Multi-tenant cloud VM isolation | `<5ms` Linux kernel `Landlock` + `Seccomp-BPF` isolation locally with compile-time `@pure` |
+| **Superset** | `Mojo` | Low-level GPU/AI kernel authoring | MIT single Rust binary on CPython/PyPI with clean exit back to `.py`/`.pyi` (`pys emit-py`) |
+
 ---
 
 ## What it does

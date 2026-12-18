@@ -12,7 +12,19 @@ PyStrict (`pys`) is a Rust CLI, static type checker, and hybrid C++20 loop compi
 - **Shared Typed HIR (`src/ir/hir.rs`):** A single intermediate representation (`HirModule`) feeds the Python backend, `pys emit-py`, C++20 codegen, `pys explain`, `pys context`, `pys schema`, `pys lsp`, and `pys mcp`.
 - **Call-site-selective runtime validation:** Internal `.pys → .pys` calls proven by the static checker skip redundant runtime wrappers; untrusted entrypoints and `parse_json[T](raw)` validate against compile-time schema tables.
 - **Static capability checks & Linux child-process sandboxing:** `@pure` and `@allow(...)` are checked transitively across the call graph (`E011`). On Linux, `pys run --sandbox` isolates execution in a child process (`pre_exec`) using `env_clear`, POSIX `rlimit`, Landlock LSM, Seccomp-BPF socket filtering, and a Python audit hook blocking `ctypes`/`cffi` without restricting the parent `pys` / `pys mcp` process.
-- **Explicit non-goals:** `pys add` delegates to `uv` or `python3 -m pip` inside `.venv`; GPU/tensor kernels remain in NumPy/PyTorch (passed via zero-copy buffer pointers); loop-free scalar functions stay in Python because measured `ctypes` call overhead (~939 ns) exceeds a pure Python call (~127 ns).
+- **Explicit non-goals:** `pys add` delegates to `uv` or `python3 -m pip` inside `.venv`; GPU/tensor kernels remain in NumPy/PyTorch (passed via zero-copy buffer pointers); loop-free scalar functions stay in Python because measured `ctypes` call overhead (~939 ns) exceeds a pure Python call (~127 ns); and PyStrict is **not** a blanket JIT for legacy untyped web/framework code.
+
+### Positioning & Ecosystem Comparison
+- **Category & Audience:** Strict Python superset + shared-HIR (`HirModule`) toolchain built for **AI engineering teams and Python production compute modules**, sitting cleanly inside existing `.venv` / `uv` / NumPy / FastAPI repositories with zero lock-in (`pys emit-py` exports standard `.py` + `.pyi`).
+- **Primary Real-World Alternative:** Not a single tool, but teams stitching together separate single-purpose tools (`Pyright/ty + Pydantic + Numba/Cython + Docker`).
+
+| Category | Existing Tools | Where They Excel Today | What PyStrict (`pys`) Connects via Shared HIR |
+|---|---|---|---|
+| **Type Checkers** | `Pyright`, `Mypy`, `ty`, `Pyrefly` | Full `typeshed`, `ParamSpec`/`Protocol`/`@overload`, massive legacy repos | Feeds types directly into C++20 codegen, boundary erasure, and `@pure` verification |
+| **Runtime Schemas** | `Pydantic v2`, `instructor` | Broad FastAPI ecosystem and rich custom validators | Skips internal call overhead, shares one `interface` across `parse_json[T]` + `pys schema`, and compiles struct loops |
+| **CPU Accelerators** | `Numba`, `Cython`, `Codon` | Battle-tested array JIT (`Numba`), C extension control (`Cython`) | Compiles `interface` & `list[Interface]` loops directly in `.pys` with Python BigInt overflow traps and `.venv`/PyPI interop |
+| **AI Sandboxes** | `Docker`, `E2B` (Firecracker) | Hardware/VM isolation for hostile multi-tenant cloud workloads | `<5ms` Linux child-process `Landlock` + `Seccomp-BPF` + `rlimit` isolation locally paired with compile-time `@pure` checks |
+| **Superset Languages** | `Mojo` | Low-level GPU/AI kernel authoring | Open-source MIT single Rust binary using standard CPython/PyPI with zero lock-in (`pys emit-py`) |
 
 ---
 

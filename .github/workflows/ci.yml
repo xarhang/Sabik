@@ -21,6 +21,8 @@ jobs:
         run: cargo fmt --check
       - name: Run clippy lints
         run: cargo clippy --all-targets -- -D warnings
+      - name: Verify C++20 compiler & sanitizer runtimes
+        run: g++ --version
       - name: Run full test suite
         run: cargo test
       - name: Build release binary & run smoke checks

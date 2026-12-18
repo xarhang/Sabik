@@ -72,6 +72,44 @@ fn cpp_ident(name: &str) -> String {
     }
 }
 
+fn collect_mutated_buffers(stmts: &[Stmt], out: &mut BTreeSet<String>) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::Assign(a) => {
+                for target in &a.targets {
+                    if let Expr::Subscript(s) = target {
+                        if let Expr::Name(n) = s.value.as_ref() {
+                            out.insert(n.id.to_string());
+                        }
+                    }
+                }
+            }
+            Stmt::AugAssign(aa) => {
+                if let Expr::Subscript(s) = aa.target.as_ref() {
+                    if let Expr::Name(n) = s.value.as_ref() {
+                        out.insert(n.id.to_string());
+                    }
+                }
+            }
+            Stmt::If(i) => {
+                collect_mutated_buffers(&i.body, out);
+                for clause in &i.elif_else_clauses {
+                    collect_mutated_buffers(&clause.body, out);
+                }
+            }
+            Stmt::For(f) => {
+                collect_mutated_buffers(&f.body, out);
+                collect_mutated_buffers(&f.orelse, out);
+            }
+            Stmt::While(w) => {
+                collect_mutated_buffers(&w.body, out);
+                collect_mutated_buffers(&w.orelse, out);
+            }
+            _ => {}
+        }
+    }
+}
+
 fn emit_struct_def(shape: &ObjectShape) -> String {
     let mut out = format!("extern \"C\" struct PysStruct_{} {{\n", shape.name);
     for f in &shape.fields {
@@ -129,6 +167,9 @@ pub fn generate_cpp_regions(
             continue;
         };
 
+        let mut mutated_params = BTreeSet::new();
+        collect_mutated_buffers(&ast_fn.body, &mut mutated_params);
+
         let mut params = Vec::new();
         let mut ok = true;
         let mut structs: BTreeMap<String, ObjectShape> = BTreeMap::new();
@@ -143,6 +184,7 @@ pub fn generate_cpp_regions(
                 params.push(NativeParam {
                     name: p.name.clone(),
                     ty: nt,
+                    mutates: mutated_params.contains(&p.name),
                 });
             } else {
                 ok = false;
@@ -204,6 +246,7 @@ pub fn generate_cpp_regions(
                     hparams.push(NativeParam {
                         name: p.name.clone(),
                         ty: nt,
+                        mutates: false,
                     });
                 } else {
                     hok = false;
@@ -425,7 +468,8 @@ impl<'a> FnCppEmitter<'a> {
                             let (line, col) = self.pos(s.range());
                             let arr_name = cpp_ident(arr.id.as_str());
                             out.push_str(&format!(
-                                "{pad}{{\n{pad}    size_t _idx = pys_bounds_idx({idx_code}, {arr_name}.len, {tv}, {line}, {col});\n{pad}    if ({tv}->status != PYS_OK) {}\n{pad}    {arr_name}.data[_idx] = ({val_code});\n{pad}}}\n",
+                                "{pad}{{\n{pad}    if ({arr_name}.data == nullptr) {{ pys_set_trap({tv}, PYS_TRAP_INDEX_OOB, {line}, {col}); {} }}\n{pad}    size_t _idx = pys_bounds_idx({idx_code}, {arr_name}.len, {tv}, {line}, {col});\n{pad}    if ({tv}->status != PYS_OK) {}\n{pad}    {arr_name}.data[_idx] = ({val_code});\n{pad}}}\n",
+                                self.trap_ret(),
                                 self.trap_ret()
                             ));
                         } else {
@@ -699,13 +743,15 @@ impl<'a> FnCppEmitter<'a> {
                     }
                     out.push_str(&format!("{pad}    }}\n{pad}}}\n"));
                 } else {
+                    let (line, col) = self.pos(f.iter.range());
                     out.push_str(&format!(
-                        "{pad}for (int64_t {vname} = ({start_code}), _end_{vname} = ({stop_code}), _step_{vname} = ({step_code}); _step_{vname} > 0 ? ({vname} < _end_{vname}) : ({vname} > _end_{vname}); {vname} += _step_{vname}) {{\n"
+                        "{pad}{{\n{pad}    int64_t _step_{vname} = ({step_code});\n{pad}    if (_step_{vname} == 0) {{ pys_set_trap({tv}, PYS_TRAP_VALUE_ERR, {line}, {col}); {} }}\n{pad}    for (int64_t {vname} = ({start_code}), _end_{vname} = ({stop_code}); _step_{vname} > 0 ? ({vname} < _end_{vname}) : ({vname} > _end_{vname}); {vname} += _step_{vname}) {{\n",
+                        self.trap_ret()
                     ));
                     for s in &f.body {
-                        self.emit_stmt(s, indent + 1, out);
+                        self.emit_stmt(s, indent + 2, out);
                     }
-                    out.push_str(&format!("{pad}}}\n"));
+                    out.push_str(&format!("{pad}    }}\n{pad}}}\n"));
                 }
             }
             _ => {
@@ -742,6 +788,15 @@ impl<'a> FnCppEmitter<'a> {
                 Some((cpp_ident(n.id.as_str()), ty))
             }
             Expr::UnaryOp(u) => {
+                if u.op == UnaryOp::USub {
+                    if let Expr::NumberLiteral(nl) = u.operand.as_ref() {
+                        if let ast::Number::Int(iv) = &nl.value {
+                            if iv.to_string() == "9223372036854775808" {
+                                return Some(("INT64_MIN".to_string(), NativeType::I64));
+                            }
+                        }
+                    }
+                }
                 let (inner, ty) = self.emit_expr(&u.operand)?;
                 match u.op {
                     UnaryOp::USub => {
@@ -890,7 +945,12 @@ impl<'a> FnCppEmitter<'a> {
                         if at == NativeType::F64 {
                             Some((format!("std::fabs({ac})"), NativeType::F64))
                         } else {
-                            Some((format!("std::llabs({ac})"), NativeType::I64))
+                            Some((
+                                format!(
+                                    "pys_abs_i64(static_cast<int64_t>({ac}), {tv}, {line}, {col})"
+                                ),
+                                NativeType::I64,
+                            ))
                         }
                     }
                     "round" if c.arguments.args.len() == 1 => {
@@ -906,7 +966,18 @@ impl<'a> FnCppEmitter<'a> {
                         let (ac, _) = self.emit_expr(&c.arguments.args[0])?;
                         Some((format!("static_cast<double>({ac})"), NativeType::F64))
                     }
-                    "int" | "ord" if c.arguments.args.len() == 1 => {
+                    "int" if c.arguments.args.len() == 1 => {
+                        let (ac, at) = self.emit_expr(&c.arguments.args[0])?;
+                        if at == NativeType::F64 {
+                            Some((
+                                format!("pys_cast_f64_to_i64(static_cast<double>({ac}), {tv}, {line}, {col})"),
+                                NativeType::I64,
+                            ))
+                        } else {
+                            Some((format!("static_cast<int64_t>({ac})"), NativeType::I64))
+                        }
+                    }
+                    "ord" if c.arguments.args.len() == 1 => {
                         let (ac, _) = self.emit_expr(&c.arguments.args[0])?;
                         Some((format!("static_cast<int64_t>({ac})"), NativeType::I64))
                     }
@@ -941,6 +1012,7 @@ impl<'a> FnCppEmitter<'a> {
                 Operator::FloorDiv => {
                     format!("std::floor(pys_div_f64({l}, {r}, {tv}, {line}, {col}))")
                 }
+                Operator::Mod => format!("pys_pymod_f64({l}, {r}, {tv}, {line}, {col})"),
                 Operator::Pow => format!("std::pow({l}, {r})"),
                 _ => return None,
             };

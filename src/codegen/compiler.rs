@@ -5,6 +5,9 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static BUILD_NONCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone)]
 pub struct CppToolchain {
@@ -115,8 +118,13 @@ pub fn compile_or_load_region(
     };
 
     // Tier 2: Compile C++20 shared library with `-ffp-contract=off` (unless `@fast_math`)
+    // Write to unique per-process/thread temp paths and atomically rename to `so_path`
+    // so concurrent readers/processes never `dlopen()` a partially-linked ELF binary.
     std::fs::create_dir_all(&dir)?;
-    let cpp_path = dir.join("region.cpp");
+    let seq = BUILD_NONCE.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let cpp_path = dir.join(format!("region.{pid}.{seq}.cpp"));
+    let tmp_so_path = dir.join(format!("libregion.{pid}.{seq}.so.tmp"));
     std::fs::write(&cpp_path, &region.cpp_source)?;
 
     let mut cmd = Command::new(&cxx.program);
@@ -134,12 +142,20 @@ pub fn compile_or_load_region(
         cmd.arg("-ffp-contract=off");
     }
 
-    cmd.arg(&cpp_path).arg("-o").arg(&so_path);
+    cmd.arg(&cpp_path).arg("-o").arg(&tmp_so_path);
 
     let out = cmd.output()?;
+    let _ = std::fs::remove_file(&cpp_path);
     if !out.status.success() {
-        let _ = std::fs::remove_file(&so_path);
+        let _ = std::fs::remove_file(&tmp_so_path);
         return Ok(None);
+    }
+
+    if let Err(err) = std::fs::rename(&tmp_so_path, &so_path) {
+        let _ = std::fs::remove_file(&tmp_so_path);
+        if !so_path.is_file() {
+            return Err(err.into());
+        }
     }
 
     Ok(Some(CompiledArtifact {

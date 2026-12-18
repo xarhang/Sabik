@@ -7,6 +7,9 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static SBX_NONCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SandboxPolicy {
@@ -65,10 +68,12 @@ pub fn execute_in_sandbox(
     let hir = compiled.hir.expect("HIR exists");
     let transformed = emit_runtime_python(&hir, &source, &compiled.lowered_parse_source);
 
-    // Write script to an isolated per-invocation temp directory
+    // Write script to an isolated per-invocation temp directory (PID + AtomicU64 prevents collisions)
+    let seq = SBX_NONCE.fetch_add(1, Ordering::Relaxed);
     let nonce = format!(
-        "pys_sbx_{}_{}",
+        "pys_sbx_{}_{}_{}",
         std::process::id(),
+        seq,
         &hir.hashes.source_sha256[..10]
     );
     let sbx_dir = std::env::temp_dir().join(&nonce);
@@ -94,6 +99,11 @@ _pys_sys.addaudithook(_pys_sandbox_audit)
     );
     std::fs::write(&script_path, &full_script)?;
 
+    #[cfg(target_os = "linux")]
+    let py_bin_resolved = resolve_executable_path(&python_bin);
+    #[cfg(target_os = "linux")]
+    let mut cmd = Command::new(&py_bin_resolved);
+    #[cfg(not(target_os = "linux"))]
     let mut cmd = Command::new(&python_bin);
     cmd.arg("-I") // Isolated mode: ignores user site-packages and PYTHONPATH env
         .arg(&script_path)
@@ -115,10 +125,10 @@ _pys_sys.addaudithook(_pys_sandbox_audit)
         use std::os::unix::process::CommandExt;
         let policy_clone = policy.clone();
         let sbx_dir_clone = sbx_dir.clone();
-        let py_bin_resolved = resolve_executable_path(&python_bin);
+        let py_exec_clone = py_bin_resolved.clone();
         unsafe {
             cmd.pre_exec(move || {
-                apply_linux_child_sandbox(&policy_clone, &sbx_dir_clone, &py_bin_resolved)
+                apply_linux_child_sandbox(&policy_clone, &sbx_dir_clone, &py_exec_clone)
             });
         }
     }
@@ -137,8 +147,19 @@ _pys_sys.addaudithook(_pys_sandbox_audit)
     );
     let _ = std::fs::remove_dir_all(&sbx_dir);
 
+    #[cfg(unix)]
+    let exit_code = {
+        use std::os::unix::process::ExitStatusExt;
+        output
+            .status
+            .code()
+            .unwrap_or_else(|| output.status.signal().map(|s| 128 + s).unwrap_or(1))
+    };
+    #[cfg(not(unix))]
+    let exit_code = output.status.code().unwrap_or(1);
+
     Ok(ExecOutput {
-        exit_code: output.status.code().unwrap_or(1),
+        exit_code,
         stdout,
         stderr,
     })
@@ -171,14 +192,20 @@ fn apply_linux_child_sandbox(
         ABI,
     };
 
-    // 1. POSIX rlimit: CPU time & virtual memory cap
+    // 1. POSIX rlimit: CPU time, file-write size, and virtual memory caps
+    // (Note: `RLIMIT_NOFILE` is applied AFTER Landlock opens its `PathFd` handles!)
     let cpu_secs = policy.max_time_ms.div_ceil(1000).max(1);
     let cpu_lim = libc::rlimit {
         rlim_cur: cpu_secs,
         rlim_max: cpu_secs + 1,
     };
+    let fsize_lim = libc::rlimit {
+        rlim_cur: 64 * 1024 * 1024,
+        rlim_max: 64 * 1024 * 1024,
+    };
     unsafe {
         libc::setrlimit(libc::RLIMIT_CPU, &cpu_lim);
+        libc::setrlimit(libc::RLIMIT_FSIZE, &fsize_lim);
         if policy.max_mem_mb > 0 {
             let mem_bytes = policy.max_mem_mb.saturating_mul(1024 * 1024);
             let mem_lim = libc::rlimit {
@@ -209,18 +236,26 @@ fn apply_linux_child_sandbox(
     let rx_access = AccessFs::ReadFile | AccessFs::ReadDir | AccessFs::Execute;
 
     // Allow executing ONLY the Python interpreter binary and shared libraries
+    let py_fd = PathFd::new(python_exec).map_err(|e| std::io::Error::other(e.to_string()))?;
+    ruleset = ruleset
+        .add_rule(PathBeneath::new(py_fd, rx_access))
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     for exec_path in [
-        python_exec,
         Path::new("/lib"),
         Path::new("/lib64"),
         Path::new("/usr/lib"),
     ] {
-        if let Ok(fd) = PathFd::new(exec_path) {
+        if exec_path.exists() {
+            let fd = PathFd::new(exec_path).map_err(|e| std::io::Error::other(e.to_string()))?;
             ruleset = ruleset
                 .add_rule(PathBeneath::new(fd, rx_access))
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
         }
     }
+    let sbx_fd = PathFd::new(sbx_dir).map_err(|e| std::io::Error::other(e.to_string()))?;
+    ruleset = ruleset
+        .add_rule(PathBeneath::new(sbx_fd, ro_access))
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     for ro_path in [
         Path::new("/usr/bin"),
         Path::new("/usr/share"),
@@ -228,9 +263,9 @@ fn apply_linux_child_sandbox(
         Path::new("/etc/alternatives"),
         Path::new("/dev/null"),
         Path::new("/dev/urandom"),
-        sbx_dir,
     ] {
-        if let Ok(fd) = PathFd::new(ro_path) {
+        if ro_path.exists() {
+            let fd = PathFd::new(ro_path).map_err(|e| std::io::Error::other(e.to_string()))?;
             ruleset = ruleset
                 .add_rule(PathBeneath::new(fd, ro_access))
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
@@ -256,11 +291,21 @@ fn apply_linux_child_sandbox(
         .restrict_self()
         .map_err(|e| std::io::Error::other(e.to_string()))?;
 
-    // 3. Unprivileged Linux Seccomp-BPF blocking UDP/TCP/UNIX `SYS_socket` & `SYS_ptrace`
-    // (Closes the Landlock UDP & UNIX socket exfiltration hole without needing user namespaces!)
+    // 3. Unprivileged Linux Seccomp-BPF:
+    //    - Rejects foreign architectures and x86_64 x32-ABI syscalls (>= 0x40000000)
+    //    - Always blocks `SYS_ptrace` and `SYS_io_uring_setup`
+    //    - When `!policy.allow_net`, blocks `SYS_socket` & `SYS_socketpair` (TCP, UDP, UNIX sockets)
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    if !policy.allow_net {
-        install_seccomp_block_sockets()?;
+    install_seccomp_policy(policy.allow_net)?;
+
+    // 4. Cap open file descriptors after Landlock PathFd setup so inherited O_CLOEXEC FDs
+    //    from parent multi-threaded processes never cause spurious EMFILE during sandbox setup.
+    let nofile_lim = libc::rlimit {
+        rlim_cur: 128,
+        rlim_max: 128,
+    };
+    unsafe {
+        libc::setrlimit(libc::RLIMIT_NOFILE, &nofile_lim);
     }
 
     Ok(())
@@ -270,7 +315,7 @@ fn apply_linux_child_sandbox(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-fn install_seccomp_block_sockets() -> std::io::Result<()> {
+fn install_seccomp_policy(allow_net: bool) -> std::io::Result<()> {
     #[repr(C)]
     struct SockFilter {
         code: u16,
@@ -295,15 +340,24 @@ fn install_seccomp_block_sockets() -> std::io::Result<()> {
     const SYS_SOCKET: u32 = 198;
 
     #[cfg(target_arch = "x86_64")]
+    const SYS_SOCKETPAIR: u32 = 53;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_SOCKETPAIR: u32 = 199;
+
+    #[cfg(target_arch = "x86_64")]
     const SYS_PTRACE: u32 = 101;
     #[cfg(target_arch = "aarch64")]
     const SYS_PTRACE: u32 = 117;
+
+    const SYS_IO_URING_SETUP: u32 = 425;
 
     const BPF_LD: u16 = 0x00;
     const BPF_W: u16 = 0x00;
     const BPF_ABS: u16 = 0x20;
     const BPF_JMP: u16 = 0x05;
     const BPF_JEQ: u16 = 0x10;
+    #[cfg(target_arch = "x86_64")]
+    const BPF_JGE: u16 = 0x30;
     const BPF_K: u16 = 0x00;
     const BPF_RET: u16 = 0x06;
     const SECCOMP_RET_KILL_PROCESS: u32 = 0x8000_0000;
@@ -311,7 +365,13 @@ fn install_seccomp_block_sockets() -> std::io::Result<()> {
     const SECCOMP_RET_ERRNO: u32 = 0x0005_0000;
     const EPERM: u32 = 1;
 
-    let filter = [
+    let mut denied: Vec<u32> = vec![SYS_PTRACE, SYS_IO_URING_SETUP];
+    if !allow_net {
+        denied.push(SYS_SOCKET);
+        denied.push(SYS_SOCKETPAIR);
+    }
+
+    let mut filter = vec![
         // Load arch (offset 4 in seccomp_data)
         SockFilter {
             code: BPF_LD | BPF_W | BPF_ABS,
@@ -338,31 +398,47 @@ fn install_seccomp_block_sockets() -> std::io::Result<()> {
             jf: 0,
             k: 0,
         },
-        SockFilter {
-            code: BPF_JMP | BPF_JEQ | BPF_K,
-            jt: 2,
-            jf: 0,
-            k: SYS_SOCKET,
-        },
-        SockFilter {
-            code: BPF_JMP | BPF_JEQ | BPF_K,
-            jt: 1,
-            jf: 0,
-            k: SYS_PTRACE,
-        },
-        SockFilter {
-            code: BPF_RET | BPF_K,
-            jt: 0,
-            jf: 0,
-            k: SECCOMP_RET_ALLOW,
-        },
-        SockFilter {
-            code: BPF_RET | BPF_K,
-            jt: 0,
-            jf: 0,
-            k: SECCOMP_RET_ERRNO | EPERM,
-        },
     ];
+
+    // Block x32 ABI syscalls (>= 0x40000000) on x86_64
+    #[cfg(target_arch = "x86_64")]
+    {
+        filter.push(SockFilter {
+            code: BPF_JMP | BPF_JGE | BPF_K,
+            jt: 0,
+            jf: 1,
+            k: 0x4000_0000,
+        });
+        filter.push(SockFilter {
+            code: BPF_RET | BPF_K,
+            jt: 0,
+            jf: 0,
+            k: SECCOMP_RET_KILL_PROCESS,
+        });
+    }
+
+    let n = denied.len();
+    for (idx, &nr) in denied.iter().enumerate() {
+        filter.push(SockFilter {
+            code: BPF_JMP | BPF_JEQ | BPF_K,
+            jt: (n - idx) as u8,
+            jf: 0,
+            k: nr,
+        });
+    }
+    filter.push(SockFilter {
+        code: BPF_RET | BPF_K,
+        jt: 0,
+        jf: 0,
+        k: SECCOMP_RET_ALLOW,
+    });
+    filter.push(SockFilter {
+        code: BPF_RET | BPF_K,
+        jt: 0,
+        jf: 0,
+        k: SECCOMP_RET_ERRNO | EPERM,
+    });
+
     let prog = SockFprog {
         len: filter.len() as u16,
         filter: filter.as_ptr(),

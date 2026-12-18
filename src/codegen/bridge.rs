@@ -1,5 +1,8 @@
+use crate::backend_py::transformer::TransformedPython;
 use crate::codegen::abi::{NativeFuncSpec, NativeType};
 use crate::codegen::compiler::CompiledArtifact;
+use crate::ir::hir::HirModule;
+use crate::source_map::SourceMap;
 use std::collections::BTreeSet;
 
 fn ctypes_for_native(ty: &NativeType) -> String {
@@ -54,19 +57,43 @@ _pys_as_utf8 = _pys_ct.pythonapi.PyUnicode_AsUTF8AndSize
 _pys_as_utf8.argtypes = [_pys_ct.py_object, _pys_ct.POINTER(_pys_ct.c_ssize_t)]
 _pys_as_utf8.restype = _pys_ct.c_void_p
 def _pys_make_str_view(s):
+    if type(s) is not str or not s.isascii():
+        return None
     sz = _pys_ct.c_ssize_t(0)
     ptr = _pys_as_utf8(s, _pys_ct.byref(sz))
     return _PysStrView(ptr, sz.value)
-def _pys_buf_ptr(obj, slice_cls):
+def _pys_buf_ptr(obj, slice_cls, expected_kind, writable):
+    mv = memoryview(obj)
+    if mv.ndim != 1:
+        return None, None
+    fmt = mv.format.lstrip("@=<>!")
+    if expected_kind == "i64":
+        if mv.itemsize != 8 or fmt not in ("q", "l"):
+            raise TypeError(f"Expected 64-bit signed integer buffer (itemsize=8), got format={mv.format!r} itemsize={mv.itemsize}")
+    elif expected_kind == "f64":
+        if mv.itemsize != 8 or fmt != "d":
+            raise TypeError(f"Expected 64-bit float buffer (itemsize=8), got format={mv.format!r} itemsize={mv.itemsize}")
+    if writable and mv.readonly:
+        raise TypeError("Cannot pass read-only buffer to a mutating native function")
+    if not mv.c_contiguous:
+        return None, None
     if hasattr(obj, "buffer_info"):
         ptr, n = obj.buffer_info()
-        return slice_cls(ptr, n), obj
+        return slice_cls(ptr, n), (obj, mv)
     if hasattr(obj, "__array_interface__"):
         ai = obj.__array_interface__
-        return slice_cls(ai["data"][0], len(obj)), obj
-    mv = memoryview(obj)
-    c_arr = (_pys_ct.c_char * mv.nbytes).from_buffer(mv)
-    return slice_cls(_pys_ct.addressof(c_arr), len(obj)), (mv, c_arr)
+        if ai.get("strides") is not None:
+            return None, None
+        if writable and ai["data"][1]:
+            raise TypeError("Cannot pass read-only array to a mutating native function")
+        return slice_cls(ai["data"][0], len(obj)), (obj, mv)
+    if mv.nbytes == 0:
+        return slice_cls(0, 0), mv
+    if not mv.readonly:
+        c_arr = (_pys_ct.c_char * mv.nbytes).from_buffer(mv)
+        return slice_cls(_pys_ct.addressof(c_arr), len(mv)), (mv, c_arr)
+    c_arr = (_pys_ct.c_char * mv.nbytes).from_buffer_copy(mv)
+    return slice_cls(_pys_ct.addressof(c_arr), len(mv)), (mv, c_arr)
 "#,
     );
 
@@ -138,21 +165,23 @@ def _pys_buf_ptr(obj, slice_cls):
                 }
                 NativeType::StrView => {
                     out.push_str(&format!(
-                        "        _sv_{n} = _pys_make_str_view({n})\n        _keepalive.append({n})\n",
+                        "        _sv_{n} = _pys_make_str_view({n})\n        if _sv_{n} is None: return _fb({all_params})\n        _keepalive.append({n})\n",
                         n = p.name
                     ));
                     call_args.push(format!("_sv_{}", p.name));
                 }
                 NativeType::SliceI64 => {
+                    let writable = if p.mutates { "True" } else { "False" };
                     out.push_str(&format!(
-                        "        _sl_{n}, _ka_{n} = _pys_buf_ptr({n}, _PysSliceI64)\n        _keepalive.append(_ka_{n})\n",
+                        "        _sl_{n}, _ka_{n} = _pys_buf_ptr({n}, _PysSliceI64, \"i64\", {writable})\n        if _sl_{n} is None: return _fb({all_params})\n        _keepalive.append(_ka_{n})\n",
                         n = p.name
                     ));
                     call_args.push(format!("_sl_{}", p.name));
                 }
                 NativeType::SliceF64 => {
+                    let writable = if p.mutates { "True" } else { "False" };
                     out.push_str(&format!(
-                        "        _sl_{n}, _ka_{n} = _pys_buf_ptr({n}, _PysSliceF64)\n        _keepalive.append(_ka_{n})\n",
+                        "        _sl_{n}, _ka_{n} = _pys_buf_ptr({n}, _PysSliceF64, \"f64\", {writable})\n        if _sl_{n} is None: return _fb({all_params})\n        _keepalive.append(_ka_{n})\n",
                         n = p.name
                     ));
                     call_args.push(format!("_sl_{}", p.name));
@@ -215,4 +244,76 @@ def _pys_buf_ptr(obj, slice_cls):
         header_code: out,
         post_def_bindings: bindings,
     }
+}
+
+/// Merge generated native ctypes bridge header and post-`def` bindings into transformed Python
+/// while updating the `SourceMap` generated-line coordinates so traceback line numbers stay exact.
+pub fn merge_native_bridge_into_python(
+    hir: &HirModule,
+    transformed: &TransformedPython,
+    bridge: &NativeBridgeInjection,
+) -> (String, SourceMap) {
+    if bridge.post_def_bindings.is_empty() {
+        return (
+            transformed.python_source.clone(),
+            transformed.source_map.clone(),
+        );
+    }
+
+    let has_future = transformed
+        .python_source
+        .starts_with("from __future__ import annotations\n");
+    let body_no_future = transformed
+        .python_source
+        .strip_prefix("from __future__ import annotations\n")
+        .unwrap_or(&transformed.python_source);
+
+    let mut merged = String::new();
+    if has_future {
+        merged.push_str("from __future__ import annotations\n");
+    }
+    merged.push_str(&bridge.header_code);
+    let bridge_header_lines = bridge.header_code.bytes().filter(|&b| b == b'\n').count();
+
+    let mut lines: Vec<String> = body_no_future.lines().map(|l| l.to_string()).collect();
+    let header_offset = transformed
+        .header_line_count
+        .saturating_sub(usize::from(has_future));
+
+    let mut insertions: Vec<(usize, String)> = Vec::new();
+    for (py_name, bind_stmt) in &bridge.post_def_bindings {
+        if let Some(hf) = hir.get_function(py_name) {
+            let insert_idx = (header_offset + hf.end_line).min(lines.len());
+            insertions.push((insert_idx, bind_stmt.clone()));
+        }
+    }
+    insertions.sort_by_key(|a| std::cmp::Reverse(a.0));
+    let sorted_insert_indices: Vec<usize> = insertions.iter().map(|(idx, _)| *idx).collect();
+
+    for (idx, stmt) in insertions {
+        lines.insert(idx, stmt);
+    }
+    merged.push_str(&lines.join("\n"));
+    if !merged.ends_with('\n') {
+        merged.push('\n');
+    }
+
+    let mut updated_sm = transformed.source_map.clone();
+    let pre_insert_line_shift = bridge_header_lines;
+    let body_start_line_1based = transformed.header_line_count + 1;
+    let orig_lines = updated_sm.line_count();
+    for orig_line in 1..=orig_lines {
+        let old_gen_line = transformed.header_line_count + orig_line;
+        let body_idx_0based = old_gen_line - body_start_line_1based;
+        let prior_post_defs = sorted_insert_indices
+            .iter()
+            .filter(|&&ins_idx| ins_idx <= header_offset + body_idx_0based)
+            .count();
+        updated_sm.record_generated_line(
+            old_gen_line + pre_insert_line_shift + prior_post_defs,
+            orig_line,
+        );
+    }
+
+    (merged, updated_sm)
 }

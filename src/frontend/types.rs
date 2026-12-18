@@ -327,6 +327,8 @@ impl TypeEnv {
             "str",
             "bool",
             "bytes",
+            "bytearray",
+            "memoryview",
             "list",
             "dict",
             "set",

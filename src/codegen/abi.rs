@@ -19,6 +19,8 @@ pub enum NativeType {
 pub struct NativeParam {
     pub name: String,
     pub ty: NativeType,
+    #[serde(default)]
+    pub mutates: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -168,6 +170,27 @@ static inline int64_t pys_pow_i64(int64_t base, int64_t exp, PysTrapInfo* trap, 
         }
     }
     return res;
+}
+
+static inline int64_t pys_abs_i64(int64_t x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (x == INT64_MIN) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
+    return x < 0 ? -x : x;
+}
+
+static inline int64_t pys_cast_f64_to_i64(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (std::isnan(x)) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0; }
+    if (!std::isfinite(x) || x >= 9223372036854775808.0 || x < -9223372036854775808.0) {
+        pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col);
+        return 0;
+    }
+    return static_cast<int64_t>(x);
+}
+
+static inline double pys_pymod_f64(double a, double b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (b == 0.0) { pys_set_trap(trap, PYS_TRAP_ZERO_DIV, line, col); return 0.0; }
+    double r = std::fmod(a, b);
+    if (r != 0.0 && ((r < 0.0) != (b < 0.0))) { r += b; }
+    return r;
 }
 
 static inline size_t pys_bounds_idx(int64_t idx, size_t len, PysTrapInfo* trap, uint32_t line, uint32_t col) {

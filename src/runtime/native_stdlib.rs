@@ -1,7 +1,11 @@
 use crate::backend_py::transformer::emit_runtime_python;
+use crate::codegen::bridge::{build_native_bridge, merge_native_bridge_into_python};
+use crate::codegen::compiler::compile_or_load_region;
+use crate::codegen::cpp_gen::generate_cpp_regions;
 use crate::diagnostics::Severity;
 use crate::frontend::compile_source;
 use crate::project::cache_db::sha256_hex;
+use crate::project::config::discover_project;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyNone, PyString};
@@ -83,11 +87,23 @@ fn compile_pys_module(path: &str) -> PyResult<String> {
             msgs.join("\n")
         )));
     }
+    let (_, cfg) = discover_project(p);
     let hir = compiled
         .hir
         .ok_or_else(|| PyRuntimeError::new_err("Missing HIR"))?;
+    let analysis = compiled.analysis.unwrap_or_default();
     let transformed = emit_runtime_python(&hir, &source, &compiled.lowered_parse_source);
-    Ok(transformed.python_source)
+
+    let regions = generate_cpp_regions(&hir, &analysis, &source, &compiled.lowered_parse_source);
+    let mut compiled_pairs = Vec::new();
+    for region in &regions {
+        if let Ok(Some(artifact)) = compile_or_load_region(region, cfg.target_cpu) {
+            compiled_pairs.push((region.spec.clone(), artifact));
+        }
+    }
+    let bridge = build_native_bridge(path, &compiled_pairs);
+    let (final_py, _) = merge_native_bridge_into_python(&hir, &transformed, &bridge);
+    Ok(final_py)
 }
 
 #[pymodule]

@@ -162,7 +162,7 @@ pub fn emit_runtime_python(
     // Build compile-time AOT schema tables (0ms runtime reflection!)
     let mut header = String::new();
     header.push_str("from __future__ import annotations\n");
-    header.push_str("import array as _pys_array, json as _pys_json\n");
+    header.push_str("import array as _pys_array, json as _pys_json, types as _pys_types, typing as _pys_typing\n");
     header.push_str("try:\n    import pys_native as _pys_native_mod\n    _pys_json_loads = _pys_native_mod.json_loads\nexcept ImportError:\n    _pys_json_loads = _pys_json.loads\n");
     header.push_str("from typing import Any, Callable, Final, Optional, TypedDict, Union\n");
     header.push_str("par_range = range\n");
@@ -227,18 +227,34 @@ pub fn emit_runtime_python(
     if spec == "str":
         if type(val) is str: return val
         raise TypeError(f"E009 RuntimeValidationError: {path}: expected str, got {type(val).__name__}")
+    if spec == "bytes":
+        if type(val) is bytes: return val
+        raise TypeError(f"E009 RuntimeValidationError: {path}: expected bytes, got {type(val).__name__}")
     if spec == "none":
         if val is None: return None
         raise TypeError(f"E009 RuntimeValidationError: {path}: expected None, got {type(val).__name__}")
-    if spec == "i64_array" or spec == "f64_array":
-        if isinstance(val, (_pys_array.array, memoryview, bytearray)): return val
-        raise TypeError(f"E009 RuntimeValidationError: {path}: expected {spec}, got {type(val).__name__}")
+    if spec == "i64_array":
+        if isinstance(val, _pys_array.array):
+            if val.itemsize == 8 and val.typecode in ("q", "l"): return val
+            raise TypeError(f"E009 RuntimeValidationError: {path}: expected 64-bit int array, got typecode={val.typecode!r} itemsize={val.itemsize}")
+        if isinstance(val, (memoryview, bytearray)) or hasattr(val, "__array_interface__"): return val
+        raise TypeError(f"E009 RuntimeValidationError: {path}: expected i64_array, got {type(val).__name__}")
+    if spec == "f64_array":
+        if isinstance(val, _pys_array.array):
+            if val.itemsize == 8 and val.typecode == "d": return val
+            raise TypeError(f"E009 RuntimeValidationError: {path}: expected 64-bit float array, got typecode={val.typecode!r} itemsize={val.itemsize}")
+        if isinstance(val, (memoryview, bytearray)) or hasattr(val, "__array_interface__"): return val
+        raise TypeError(f"E009 RuntimeValidationError: {path}: expected f64_array, got {type(val).__name__}")
     if isinstance(spec, tuple):
         tag = spec[0]
         if tag == "list":
             if not isinstance(val, list):
                 raise TypeError(f"E009 RuntimeValidationError: {path}: expected list, got {type(val).__name__}")
             return [_pys_check(x, spec[1], f"{path}[{i}]") for i, x in enumerate(val)]
+        if tag == "dict":
+            if not isinstance(val, dict):
+                raise TypeError(f"E009 RuntimeValidationError: {path}: expected dict, got {type(val).__name__}")
+            return {_pys_check(k, spec[1], f"{path}.key({k!r})"): _pys_check(v, spec[2], f"{path}[{k!r}]") for k, v in val.items()}
         if tag == "union":
             for opt in spec[1]:
                 try: return _pys_check(val, opt, path)
@@ -256,10 +272,31 @@ pub fn emit_runtime_python(
                     _pys_check(val[fname], fspec, f"{path}.{fname}")
             return val
     return val
+def _pys_type_to_spec(target):
+    if target is int: return "int"
+    if target is float: return "float"
+    if target is bool: return "bool"
+    if target is str: return "str"
+    if target is bytes: return "bytes"
+    if target is None or target is type(None): return "none"
+    origin = _pys_typing.get_origin(target)
+    args = _pys_typing.get_args(target)
+    if origin is list:
+        return ("list", _pys_type_to_spec(args[0]) if args else "any")
+    if origin is dict:
+        k_spec = _pys_type_to_spec(args[0]) if len(args) >= 1 else "any"
+        v_spec = _pys_type_to_spec(args[1]) if len(args) >= 2 else "any"
+        return ("dict", k_spec, v_spec)
+    if origin is _pys_typing.Union or origin is _pys_types.UnionType:
+        return ("union", tuple(_pys_type_to_spec(a) for a in args))
+    tname = getattr(target, "__name__", str(target))
+    if tname in _PYS_SCHEMAS:
+        return ("obj", tname)
+    return "any"
 class _PysParseJson:
     def __class_getitem__(cls, target):
-        tname = getattr(target, "__name__", str(target))
-        spec = ("obj", tname) if tname in _PYS_SCHEMAS else tname
+        spec = _pys_type_to_spec(target)
+        tname = getattr(target, "__name__", repr(target))
         def _parse(raw: str):
             data = _pys_json_loads(raw)
             return _pys_check(data, spec, tname)

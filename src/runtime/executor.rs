@@ -1,5 +1,5 @@
 use crate::backend_py::transformer::emit_runtime_python;
-use crate::codegen::bridge::build_native_bridge;
+use crate::codegen::bridge::{build_native_bridge, merge_native_bridge_into_python};
 use crate::codegen::compiler::compile_or_load_region;
 use crate::codegen::cpp_gen::generate_cpp_regions;
 use crate::diagnostics::{CheckReport, Severity};
@@ -10,6 +10,9 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static EXEC_NONCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone)]
 pub struct ExecOutput {
@@ -91,58 +94,21 @@ pub fn execute_file(file: &Path, args: &[String], force_strict: bool) -> Result<
 
     let exec_path: PathBuf;
     let mut temp_file_guard: Option<PathBuf> = None;
+    let mut active_sm = transformed.source_map.clone();
 
     if hir.is_pys || has_native_bridge {
-        let mut final_py = if has_native_bridge {
-            let body_no_future = transformed
-                .python_source
-                .strip_prefix("from __future__ import annotations\n")
-                .unwrap_or(&transformed.python_source);
-            let mut merged = String::new();
-            if transformed
-                .python_source
-                .starts_with("from __future__ import annotations\n")
-            {
-                merged.push_str("from __future__ import annotations\n");
-            }
-            merged.push_str(&bridge.header_code);
-            // Inject each `<name> = _pys_wrap_<name>(<name>)` right after its `def <name>` ends
-            let mut lines: Vec<String> = body_no_future.lines().map(|l| l.to_string()).collect();
-            let header_offset = transformed.header_line_count.saturating_sub(
-                if transformed
-                    .python_source
-                    .starts_with("from __future__ import annotations\n")
-                {
-                    1
-                } else {
-                    0
-                },
-            );
-            // Insert in reverse order of end_line so line indices remain valid
-            let mut insertions: Vec<(usize, String)> = Vec::new();
-            for (py_name, bind_stmt) in &bridge.post_def_bindings {
-                if let Some(hf) = hir.get_function(py_name) {
-                    let insert_idx = (header_offset + hf.end_line).min(lines.len());
-                    insertions.push((insert_idx, bind_stmt.clone()));
-                }
-            }
-            insertions.sort_by_key(|a| std::cmp::Reverse(a.0));
-            for (idx, stmt) in insertions {
-                lines.insert(idx, stmt);
-            }
-            merged.push_str(&lines.join("\n"));
-            merged.push('\n');
-            merged
-        } else {
-            transformed.python_source.clone()
-        };
+        let (mut final_py, shifted_sm) =
+            merge_native_bridge_into_python(&hir, &transformed, &bridge);
+        active_sm = shifted_sm;
         if !final_py.ends_with('\n') {
             final_py.push('\n');
         }
 
+        let seq = EXEC_NONCE.fetch_add(1, Ordering::Relaxed);
         let tmp_name = format!(
-            "pys_run_{}_{}.py",
+            "pys_run_{}_{}_{}.py",
             std::process::id(),
+            seq,
             &hir.hashes.source_sha256[..10]
         );
         let tmp_path = std::env::temp_dir().join(tmp_name);
@@ -177,7 +143,7 @@ pub fn execute_file(file: &Path, args: &[String], force_strict: bool) -> Result<
             &raw_stderr,
             &tmp.display().to_string(),
             &file.display().to_string(),
-            &transformed.source_map,
+            &active_sm,
         );
         let _ = std::fs::remove_file(tmp);
         remapped

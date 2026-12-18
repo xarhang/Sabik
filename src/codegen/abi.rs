@@ -139,8 +139,11 @@ static inline int64_t pys_shl_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint3
     if (b < 0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0; }
     if (a == 0) return 0;
     if (b >= 63) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
-    int64_t shifted = a * (int64_t(1) << b);
-    if ((shifted >> b) != a) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
+    int64_t shifted = 0;
+    if (__builtin_mul_overflow(a, int64_t(1) << b, &shifted)) {
+        pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col);
+        return 0;
+    }
     return shifted;
 }
 
@@ -168,11 +171,29 @@ static inline int64_t pys_pow_i64(int64_t base, int64_t exp, PysTrapInfo* trap, 
 }
 
 static inline size_t pys_bounds_idx(int64_t idx, size_t len, PysTrapInfo* trap, uint32_t line, uint32_t col) {
-    int64_t adj = idx < 0 ? (idx + static_cast<int64_t>(len)) : idx;
-    if (adj < 0 || static_cast<size_t>(adj) >= len) {
+    if (len == 0) {
         pys_set_trap(trap, PYS_TRAP_INDEX_OOB, line, col);
         return 0;
     }
-    return static_cast<size_t>(adj);
+    int64_t slen = static_cast<int64_t>(len);
+    if (idx < -slen || idx >= slen) {
+        pys_set_trap(trap, PYS_TRAP_INDEX_OOB, line, col);
+        return 0;
+    }
+    return static_cast<size_t>(idx < 0 ? (idx + slen) : idx);
+}
+
+template <typename T>
+static inline T pys_load_elem(const T* data, size_t len, int64_t idx, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (data == nullptr || len == 0) {
+        pys_set_trap(trap, PYS_TRAP_INDEX_OOB, line, col);
+        return T{};
+    }
+    int64_t slen = static_cast<int64_t>(len);
+    if (idx < -slen || idx >= slen) {
+        pys_set_trap(trap, PYS_TRAP_INDEX_OOB, line, col);
+        return T{};
+    }
+    return data[static_cast<size_t>(idx < 0 ? (idx + slen) : idx)];
 }
 "#;

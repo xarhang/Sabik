@@ -26,7 +26,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 - **Workspace Root:** `/home/sahang/Desktop/pystrict`
 - **Current Active Phase:** **All 4 Phases Complete (`27 / 27` tasks verified)**
 - **Last Build / Test Status:**
-  - `cargo test`: **74 passed, 0 failed, 0 warnings** (`5` unit + `8` adversarial torture + `13` 4-layer compiler hardening [differential C++20-vs-CPython, 1,000-case fuzz, 80-file Python stdlib corpus, conformance] + `14` comprehensive frontend/CLI + `7` comprehensive runtime/security + `10` Phase 1A + `5` Phase 1B + `6` Phase 2 + `2` Phase 3 + `4` Phase 4)
+  - `cargo test`: **80 passed, 0 failed, 0 warnings** (`5` unit + `6` world-class verification [ASan+UBSan+`-Werror`, TSan `par_range`, Csmith 50-program fuzzer, 8-thread `.so` cache race, Landlock symlink/mem-bomb, full Python stdlib corpus] + `8` adversarial torture + `13` 4-layer compiler hardening + `14` comprehensive frontend/CLI + `7` comprehensive runtime/security + `10` Phase 1A + `5` Phase 1B + `6` Phase 2 + `2` Phase 3 + `4` Phase 4)
   - `cargo fmt --check` & `cargo clippy --all-targets -- -D warnings`: **Passed (`0` warnings)**
   - `cargo build --release`: **Passed (`0` warnings)** → `./target/release/pys`
   - `python3 benchmarks/bench.py` (2M iters vs CPython 3.14.4): `sum_sq` **`77.7x`**, `par_sum_sq` **`104.2x`**, `dot_f64` **`49.1x`**, `struct_loop` **`178.6x`**
@@ -81,7 +81,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 
 ---
 
-## 3. File & Symbol Registry (81 Verified Files)
+## 3. File & Symbol Registry (82 Verified Files)
 
 | Path | Phase | Status | Lines | SHA-256 (12) | Key Public Symbols / Purpose |
 |---|---|---|---:|---|---|
@@ -141,8 +141,8 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `src/ai/fuzzer.rs` | P1B | `verified` | 191 | `0a37c48c1b26` | `run_type_directed_fuzzer()` (`pys test --fuzz`) |
 | `src/ai/mcp_server.rs` | P1B | `verified` | 244 | `07082f20d3b4` | `handle_mcp_request()`, `run_mcp_stdio_server()` (`pys mcp`) |
 | `src/codegen/mod.rs` | P2–P4 | `verified` | 5 | `5a135dab3351` | Codegen module exports |
-| `src/codegen/abi.rs` | P2 | `verified` | 178 | `f9597495eeb4` | `NativeType` (`Struct`, `StructVal`, `SliceStruct`), `NativeFuncSpec`, headerless `CPP_PREAMBLE` |
-| `src/codegen/cpp_gen.rs` | P2 | `verified` | 962 | `17ea92f44022` | `generate_cpp_regions()` (C++20 keyword escaping `cpp_ident`, packed structs & `list[Interface]` slices, `static inline` helpers, multi-core `par_range`, bit-exact math) |
+| `src/codegen/abi.rs` | P2 | `verified` | 199 | `dd860e2d02c4` | `NativeType` (`Struct`, `StructVal`, `SliceStruct`), `NativeFuncSpec`, ASan/UBSan-clean `CPP_PREAMBLE` (`pys_load_elem`, overflow-safe `pys_shl_i64`/`pys_bounds_idx`) |
+| `src/codegen/cpp_gen.rs` | P2 | `verified` | 968 | `c6a38bd28d28` | `generate_cpp_regions()` (C++20 keyword escaping `cpp_ident`, safe `pys_load_elem`, packed structs & `list[Interface]` slices, `static inline` helpers, multi-core `par_range`, bit-exact math) |
 | `src/codegen/compiler.rs` | P2 | `verified` | 148 | `36df943fc12b` | `detect_cxx()`, `compile_or_load_region()` (`g++`-first `-pthread`, per-region cache, Tier-3 fallback) |
 | `src/codegen/bridge.rs` | P2 | `verified` | 218 | `3b4eda3a9682` | `build_native_bridge()` ($O(1)$ buffer, `SliceStruct`, `PyUnicode_AsUTF8AndSize`, trap → exception) |
 | `src/codegen/bundler.rs` | P4 | `verified` | 161 | `43b2d1f50b18` | `build_standalone()` (portable SIMD + embedded base64 `.so` runtime extractor, zero hardcoded paths) |
@@ -167,6 +167,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `tests/comprehensive_runtime_security.rs` | P4 | `verified` | 289 | `d4b224b86045` | 7 end-to-end Tier-1/Tier-3 parity, C++20 safe-trap, `parse_json` validation, Linux sandbox (TCP/UDP/UNIX/`ctypes`/env/write), LSP & MCP tests |
 | `tests/compiler_hardening.rs` | P4 | `verified` | 559 | `2e0609390bfa` | 13 4-layer hardening tests: differential C++20-vs-CPython matrix, 1,000-case no-panic fuzz, 80-file Python stdlib corpus, and language/CLI conformance |
 | `tests/adversarial_torture.rs` | P4 | `verified` | 352 | `d450733060b6` | 8 adversarial torture tests: C++20 keyword collision native compilation, `INT64_MIN` negation/negative-step/negative-index, `parse_json` bool-as-int rejection, `@pure` `eval`/`exec`/`__import__`, self-ref `interface`, Linux sandbox escapes (`_ctypes`, `/etc/passwd`, `subprocess`, `RLIMIT_CPU`), CRLF+BOM |
+| `tests/world_class_verification.rs` | P4 | `verified` | 518 | `3ec9b7deb686` | 6 world-class verification tests: ASan+UBSan+`-Wall -Wextra -Werror` on generated C++20, TSan on multi-core `par_range`, Csmith 50-program random differential fuzzer, 8-thread `.so` cache atomic stress test, Landlock symlink escape & memory bomb, full host Python stdlib corpus |
 
 ---
 
@@ -191,3 +192,4 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `2026-12-18 08:46` | `P4-OSS-HARDEN` | Created `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/*`, `.github/pull_request_template.md`, `docs/*`, `tests/comprehensive_frontend_cli.rs`, `tests/comprehensive_runtime_security.rs`; updated `.github/workflows/ci.yml`, `README.md`, `PROJECT_INDEX.md`, and fixed all 16 clippy lints + `cargo fmt` | Added complete open-source governance docs, user language/CLI/error-code guides, 21 new comprehensive frontend/CLI/codegen/sandbox tests, strict CI (`fmt --check` + `clippy -D warnings`), and formatted workspace. | `cargo test`: **53/53 passed**; `cargo clippy --all-targets -- -D warnings`: **0 warnings**; `cargo fmt --check`: **clean**; `cargo build --release`: **passed**. |
 | `2026-12-18 08:58` | `P4-HARDENING-SUITE` | Created `tests/compiler_hardening.rs`; fixed 3 real compiler bugs in `src/frontend/type_checker.rs`, `src/frontend/types.rs`, `src/ir/analysis.rs`; updated `CHANGELOG.md`, `PROJECT_INDEX.md` | Added 4-layer compiler hardening suite (differential C++20-vs-CPython parity, 1,000-case no-panic fuzz, 80-file Python stdlib corpus, conformance matrix) and fixed slice type inference, `ObjectShape` → `dict[str, V]` assignability, and outer-local float `par_range` `E012` detection. | `cargo test`: **66/66 passed**; `cargo clippy --all-targets -- -D warnings`: **0 warnings**; `cargo fmt --check`: **clean**; `cargo build --release`: **passed**. |
 | `2026-12-18 09:05` | `P4-TORTURE-SUITE` | Created `tests/adversarial_torture.rs`; fixed C++20 keyword collision (`cpp_ident`) in `src/codegen/cpp_gen.rs` and exact `return` line diagnostic in `src/frontend/type_checker.rs`; updated `CHANGELOG.md`, `PROJECT_INDEX.md` | Added adversarial torture suite (C++20 keyword native compilation, `INT64_MIN` negation, negative range/index, `parse_json` bool-as-int, `@pure` bypasses, self-ref `interface`, Linux sandbox escapes & `RLIMIT_CPU`, CRLF+BOM) and fixed 2 real bugs exposed by it. | `cargo test`: **74/74 passed**; `cargo clippy --all-targets -- -D warnings`: **0 warnings**; `cargo fmt --check`: **clean**; `cargo build --release`: **passed**. |
+| `2026-12-18 09:21` | `P4-WORLD-CLASS` | Created `tests/world_class_verification.rs`; fixed signed-overflow UB in `pys_shl_i64` and empty-slice nullptr dereference via `pys_load_elem` in `src/codegen/abi.rs` & `src/codegen/cpp_gen.rs`; updated `CHANGELOG.md`, `PROJECT_INDEX.md` | Added world-class verification suite: ASan+UBSan+`-Wall -Wextra -Werror` on generated C++20, TSan on multi-core `par_range`, Csmith 50-program random differential fuzzer, 8-thread `.so` cache race test, Landlock symlink escape & memory bomb, and full Python stdlib corpus. | `cargo test`: **80/80 passed**; ASan/UBSan/TSan: **0 errors/races**; `cargo clippy --all-targets -- -D warnings`: **0 warnings**; `cargo fmt --check`: **clean**; `cargo build --release`: **passed**. |

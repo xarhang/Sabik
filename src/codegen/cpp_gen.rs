@@ -799,21 +799,25 @@ impl<'a> FnCppEmitter<'a> {
                     NativeType::SliceI64 => {
                         let (ic, _) = self.emit_expr(&s.slice)?;
                         Some((
-                            format!("({vc}.data[pys_bounds_idx(({ic}), {vc}.len, {tv}, {line}, {col})])"),
+                            format!(
+                                "pys_load_elem({vc}.data, {vc}.len, ({ic}), {tv}, {line}, {col})"
+                            ),
                             NativeType::I64,
                         ))
                     }
                     NativeType::SliceF64 => {
                         let (ic, _) = self.emit_expr(&s.slice)?;
                         Some((
-                            format!("({vc}.data[pys_bounds_idx(({ic}), {vc}.len, {tv}, {line}, {col})])"),
+                            format!(
+                                "pys_load_elem({vc}.data, {vc}.len, ({ic}), {tv}, {line}, {col})"
+                            ),
                             NativeType::F64,
                         ))
                     }
                     NativeType::StrView => {
                         let (ic, _) = self.emit_expr(&s.slice)?;
                         Some((
-                            format!("static_cast<int64_t>(static_cast<unsigned char>({vc}.data[pys_bounds_idx(({ic}), {vc}.len, {tv}, {line}, {col})]))"),
+                            format!("static_cast<int64_t>(static_cast<unsigned char>(pys_load_elem({vc}.data, {vc}.len, ({ic}), {tv}, {line}, {col})))"),
                             NativeType::I64,
                         ))
                     }
@@ -840,7 +844,9 @@ impl<'a> FnCppEmitter<'a> {
                     NativeType::SliceStruct(shape) => {
                         let (ic, _) = self.emit_expr(&s.slice)?;
                         Some((
-                            format!("({vc}.data[pys_bounds_idx(({ic}), {vc}.len, {tv}, {line}, {col})])"),
+                            format!(
+                                "pys_load_elem({vc}.data, {vc}.len, ({ic}), {tv}, {line}, {col})"
+                            ),
                             NativeType::StructVal(shape),
                         ))
                     }

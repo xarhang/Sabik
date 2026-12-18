@@ -8,10 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - Open-source governance and documentation: `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub issue/PR templates, and `docs/` (`language-guide.md`, `cli-reference.md`, `error-codes.md`).
-- Expanded integration, edge-case, 4-layer compiler hardening, and adversarial torture test suites (`74` tests total): differential C++20-vs-CPython parity matrix, 1,000-case no-panic UTF-8/syntax fuzz harness, 80-file real Python stdlib corpus test, C++20 keyword collision checks, Linux sandbox escape tests (`_ctypes`, `/etc/passwd`, `subprocess`, `RLIMIT_CPU`), and language/CLI conformance checks.
+- World-class verification suite (`80` tests total): AddressSanitizer + UndefinedBehaviorSanitizer + `-Wall -Wextra -Werror` on generated C++20, ThreadSanitizer (`-fsanitize=thread`) on multi-core `par_range`, Csmith-style 50-program random differential fuzzer, 8-thread concurrent `.so` cache race test, Landlock symlink escape & memory-bomb containment, 1,000-case no-panic UTF-8/syntax fuzz harness, 100% host Python stdlib top-level corpus, and adversarial torture tests.
 - CI enforcement for `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`.
 
 ### Fixed
+- Eliminate signed-overflow UB in `pys_shl_i64` (now uses `__builtin_mul_overflow`) and prevent nullptr/OOB dereferences on empty slices in `pys_load_elem` / `pys_bounds_idx` (verified under ASan + UBSan).
 - Escape C++20 reserved keywords (`auto`, `switch`, `template`, `double`, `new`, `this`, `namespace`, `virtual`, etc.) in `src/codegen/cpp_gen.rs` so valid Python variables, parameters, loop variables, and `interface` fields compile natively without `g++`/`clang++` collisions.
 - Report `E001` return type mismatch diagnostics at the exact `return` statement line and column instead of the `def` header.
 - Preserve container type when slicing `list[T]`, `i64_array`, `f64_array`, and `bytes` (`squares[:3]` now infers `list[int]` instead of `int`).

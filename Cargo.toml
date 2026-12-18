@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 description = "AI-Native Strict-Typed Python Superset, Hybrid C++20 Compiler & Capability Sandbox"
 license = "MIT"
+repository = "https://github.com/xarhang/pystrict"
+readme = "README.md"
+keywords = ["python", "type-checker", "compiler", "sandbox", "mcp"]
+categories = ["compilers", "development-tools"]
 
 [lib]
 name = "pystrict"

@@ -31,10 +31,8 @@ pub fn init_project(dir: &Path, force: bool) -> Result<Vec<PathBuf>> {
     let vscode_settings = vscode_dir.join("settings.json");
     if force || !vscode_settings.exists() {
         let content = r#"{
-  "files.associations": {
-    "*.pys": "python"
-  },
-  "pystrict.lsp.enable": true
+  "pystrict.lsp.enable": true,
+  "pystrict.lsp.path": "pys"
 }
 "#;
         std::fs::write(&vscode_settings, content)?;

@@ -230,7 +230,7 @@ fn cli_check_fix_modifies_file_in_place() {
 
 #[test]
 fn cli_docs_llm_explain_inspect_schema_context() {
-    // docs --llm
+    // docs --llm & --llm-full
     let docs = Command::new(pys_bin())
         .args(["docs", "--llm"])
         .output()
@@ -238,6 +238,16 @@ fn cli_docs_llm_explain_inspect_schema_context() {
     assert!(docs.status.success());
     let docs_str = String::from_utf8_lossy(&docs.stdout);
     assert!(docs_str.contains("PyStrict"));
+
+    let docs_full = Command::new(pys_bin())
+        .args(["docs", "--llm-full"])
+        .output()
+        .unwrap();
+    assert!(docs_full.status.success());
+    let docs_full_str = String::from_utf8_lossy(&docs_full.stdout);
+    assert!(docs_full_str.contains("E012"));
+    assert!(docs_full_str.contains("pys mcp"));
+    assert!(docs_full_str.contains("parse_json"));
 
     // explain --json
     let explain = Command::new(pys_bin())

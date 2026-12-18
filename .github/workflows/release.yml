@@ -23,17 +23,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
       - name: Build release binary
         run: cargo build --release
-      - name: Package tarball
+      - name: Package tarball & SHA-256 checksum
         run: |
           mkdir -p dist
-          cp target/release/pys LICENSE README.md llms.txt dist/
+          cp target/release/pys LICENSE README.md llms.txt llms-full.txt dist/
           tar -czf ${{ matrix.artifact }}.tar.gz -C dist .
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum ${{ matrix.artifact }}.tar.gz > ${{ matrix.artifact }}.tar.gz.sha256
+          else
+            shasum -a 256 ${{ matrix.artifact }}.tar.gz > ${{ matrix.artifact }}.tar.gz.sha256
+          fi
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.artifact }}.tar.gz
+          files: |
+            ${{ matrix.artifact }}.tar.gz
+            ${{ matrix.artifact }}.tar.gz.sha256

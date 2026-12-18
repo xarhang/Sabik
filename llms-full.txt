@@ -1,0 +1,203 @@
+# PyStrict (`pys`) — Complete AI-Agent & Developer Reference (`llms-full.txt`)
+
+> Concise summary: run `pys docs --llm` or read `llms.txt`.
+
+PyStrict (`pys`) is a Rust single-binary CLI, strict static type checker, hybrid C++20 hot-loop compiler, and Linux kernel sandbox for Python 3.12+ (parsed with `ruff_python_parser` targeting Python 3.14).
+
+---
+
+## 1. File Modes & Opt-In Rules
+
+- **`.pys` files:** Strict static mode enabled automatically, ergonomic `interface` and `{ key: type }` syntax enabled, auto-imported typing prelude active.
+- **`.py` files:** 100% standard Python compatibility (`pys check` only enforces strict rules if `# pys: strict` is near the top of the file or `--strict` is passed). Pure numeric loops in `.py` files can still qualify for C++20 acceleration.
+
+---
+
+## 2. `.pys` Language Syntax & Type System
+
+### Auto-Imported Prelude (no `from typing import ...` needed in `.pys`)
+`Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `TypedDict`, `i64_array`, `f64_array`, `memoryview`, `bytearray`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
+
+### `interface` Declarations
+```python
+interface Address:
+    city: str
+    zip: str | None = None
+
+interface User:
+    name: str
+    age: int
+    addr: Address
+```
+- `interface` is contextually lowered to `class     User` with 0-byte offset shift (preserving exact line/column numbers and allowing `interface: str = "eth0"` as a variable name).
+- Exported as PEP-649-safe `TypedDict` in `pys emit-py` and lowered to packed C++20 structs (`PysStruct_User`, `PysSliceStruct_User`) in native loops.
+
+### Inline Structural Object Types (including keyword keys)
+```python
+def format_user(u: { name: str, age: int }) -> str:
+    return f"{u['name']} ({u['age']})"
+
+def route(msg: { "from": str, "class": str }) -> str:
+    return f"{msg['from']}:{msg['class']}"
+```
+
+### Type Narrowing & `async` / `await`
+```python
+def describe(v: int | str | None) -> str:
+    if v is None:
+        return "none"
+    if isinstance(v, int):
+        return str(v + 1)
+    return v.upper()
+
+async def fetch_score(x: int) -> int:
+    return x * 2
+
+async def main() -> int:
+    val: int = await fetch_score(21)
+    return val
+```
+
+### Runtime Boundary Validation (`parse_json[T]` & `schema_of[T]`)
+```python
+user: User = parse_json[User](raw_json)
+mapping: dict[str, int] = parse_json[dict[str, int]]('{"a": 1, "b": 2}')
+users: list[User] = parse_json[list[User]](raw_list)
+maybe_user: User | None = parse_json[User | None]("null")
+schema: dict[str, Any] = schema_of[User]()
+```
+- Internal `.pys` -> `.pys` verified calls skip runtime validation wrappers (`0 ns` internal overhead).
+- Untrusted boundary functions and `parse_json[T]` validate against compile-time schema tables (strictly rejecting `True`/`False` for `int`).
+- In `--embedded` mode, `parse_json` automatically uses Rust `serde_json` (`pys_native.json_loads`).
+
+---
+
+## 3. Static Capability Checking (`@pure` / `@allow`)
+
+Capabilities are verified transitively across the full call graph (`E011`):
+- Effect kinds: `fs_read`, `fs_write`, `net`, `env`, `subprocess`, `ffi_ctypes`, `dynamic_exec`.
+- `@pure`: allows zero side effects (even transitive calls to `os.getenv`, `open`, `socket`, `eval`, `exec`, `__import__` fail with `E011`).
+- `@allow("fs_read")` / `@allow("fs_read", "env")`: restricts transitive effects strictly to the listed capabilities.
+
+---
+
+## 4. Hybrid C++20 Hot-Loop Compiler & Python Parity
+
+Functions qualify for native C++20 compilation (when `g++`, `clang++`, or `zig c++` is available) if they are pure numeric functions with loops over `range(...)`, `par_range(...)`, `i64_array`, `f64_array`, 64-bit C-contiguous `memoryview`/NumPy buffers, ASCII `str`, scalar `interface`, or `list[Interface]`:
+
+```python
+@pure
+def dot(a: f64_array, b: f64_array) -> float:
+    total: float = 0.0
+    for i in range(len(a)):
+        total = total + a[i] * b[i]
+    return total
+
+def par_sum_sq(n: int) -> int:
+    total: int = 0
+    for i in par_range(n):
+        total += i * i
+    return total
+```
+
+Semantics preserved identically to CPython:
+- **IEEE-754 rounding:** `-ffp-contract=off` by default (unless `@fast_math`).
+- **Negative floor division & modulo:** `-7 // 2 == -4`, `-7 % 2 == 1`, plus Python-exact float `%`.
+- **Banker's rounding:** `round(2.5) == 2`.
+- **Overflow & Traps:** `__builtin_*_overflow` + `abs(INT64_MIN)` + `INT64_MIN // -1` + out-of-range `int(float)` + large `<<` trap back to CPython `int` (arbitrary precision); division by 0, `range(..., 0)`/`int(NaN)`, and out-of-bounds indices raise `ZeroDivisionError`, `ValueError`, and `IndexError` cleanly.
+- **Buffer & UTF-8 Safety:** Bridge checks 1D, `itemsize == 8`, format (`q`/`l`/`d`), `readonly` on mutations, and `c_contiguous`; non-ASCII strings and non-contiguous slices fall back cleanly to Python.
+- **Caching:** Per-region SHA-256 shared libraries cached under `~/.pys/cache/` via atomic temp+rename publishing.
+
+---
+
+## 5. Complete CLI Reference
+
+| Command | Purpose | Key Flags |
+| :--- | :--- | :--- |
+| `pys check <file>` | Static type & capability check | `--json`, `--fix`, `--stdin --as <path>`, `--strict` |
+| `pys run <file>` | Hybrid C++20 + Python run | `--strict`, `--embedded`, `--sandbox` |
+| `pys test [target]` | Run `test_*.pys`/`test_*.py` | `--json`, `--fuzz` |
+| `pys explain <file>` | Show execution tiers & effects | `--json` |
+| `pys inspect <file>` | Print emitted Python or C++20 | `--target py\|cpp` |
+| `pys context <file[:sym]>` | Extract minimal AST context slice | `--json` |
+| `pys schema <file>` | Generate tool/output schemas | `--target mcp\|openai\|gemini` |
+| `pys emit-py <file>` | Export plain `.py` + `.pyi` | `--out-dir <dir>` |
+| `pys build <file>` | Bundle standalone executable | `-o <out>`, `--target-cpu portable\|native` |
+| `pys fmt <file>` | Format `.pys` / `.py` | `--check` |
+| `pys add <pkgs...>` | Install packages into `.venv` | — |
+| `pys init [dir]` | Scaffold config/IDE/MCP/AGENTS | `--force` |
+| `pys docs` | Print docs for AI agents | `--llm`, `--llm-full` |
+| `pys lsp` | Start incremental stdio LSP | — |
+| `pys mcp` | Start stdio MCP JSON-RPC server | — |
+
+Sandbox flags on `pys run --sandbox`:
+`--allow-read <path>`, `--allow-write <path>`, `--allow-net`, `--allow-env <VAR>`, `--max-time-ms <ms>` (default `5000`), `--max-mem-mb <mb>` (default `512`).
+
+---
+
+## 6. AI Coding Agent Workflow & MCP Server (`pys mcp`)
+
+Configure `.mcp.json` (generated by `pys init`):
+```json
+{
+  "mcpServers": {
+    "pystrict": {
+      "command": "pys",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+MCP tools exposed by `pys mcp`:
+- `check_virtual(virtual_path, content)` — unified Type + Effect + Perf-Tier check without touching disk.
+- `context(file, symbol?)` — returns target source, dependency signatures, and caller blast radius.
+- `schema(file, target)` — exports `mcp` / `openai` / `gemini` JSON Schemas.
+- `run_sandbox(file, allow_net?)` — runs `.pys`/`.py` in an isolated child sandbox.
+
+JSON diagnostic schema (`pys check <file> --json`):
+```json
+{
+  "status": "error",
+  "file": "app.pys",
+  "diagnostics": [
+    {
+      "line": 10,
+      "column": 12,
+      "severity": "error",
+      "code": "E001",
+      "message": "Type mismatch: expected 'int', got 'str'",
+      "suggested_fix": "...",
+      "fix_patch": { "start_byte": 120, "end_byte": 120, "replacement": ": Any" }
+    }
+  ]
+}
+```
+
+---
+
+## 7. Canonical Error Codes (`E001`–`E012`)
+
+- `E001` `TypeMismatch`: argument, return value, binary op, or `await` type mismatch.
+- `E002` `IncompatibleReassignment`: reassigning a typed variable to an incompatible type.
+- `E003` `MissingTypeAnnotation`: missing parameter/return type in strict mode (auto-fixable via `--fix`).
+- `E004` `InterfaceFieldError`: missing required field or wrong field type on an `interface`/inline object.
+- `E005` `UndefinedSymbol`: reference to undeclared variable, function, or type.
+- `E006` `ArityMismatch`: wrong number of positional arguments in call.
+- `E007` `InvalidSubscript`: invalid key/index on `interface`, inline object, or container.
+- `E008` `SyntaxError`: syntax error reported by Python 3.14 parser.
+- `E009` `RuntimeValidationError`: runtime payload mismatch in `parse_json[T]` or untrusted boundary.
+- `E010` `ImportResolutionError`: imported module or stub could not be resolved.
+- `E011` `CapabilityViolation`: `@pure` or `@allow(...)` function directly/transitively performs disallowed side effect.
+- `E012` `ParallelSafetyError`: `par_range` loop performs shared mutation, unsafe indexing, or non-`@fast_math` float reduction.
+
+---
+
+## 8. Linux Sandbox Threat Model (`pys run --sandbox`)
+
+Inside a forked child process (`pre_exec`) on Linux (`x86_64` / `aarch64`):
+1. `Command::env_clear()` scrubs inherited environment secrets.
+2. `setrlimit` caps `RLIMIT_CPU`, `RLIMIT_AS`, `RLIMIT_FSIZE` (`64 MB`), and `RLIMIT_NOFILE` (`128`).
+3. Landlock LSM restricts filesystem writes and reads (inode-based, blocking symlink escapes).
+4. Seccomp-BPF kills foreign arch / `x32` ABI syscalls, always denies `SYS_ptrace` and `SYS_io_uring_setup`, and denies `SYS_socket` / `SYS_socketpair` unless `--allow-net` is given.
+5. Python `sys.addaudithook` blocks `ctypes`, `_ctypes`, `cffi`, `os.system`, and `subprocess.Popen`.
+Note: Landlock/Seccomp-BPF are Linux-only; non-Linux hosts only get env scrubbing and audit hooks.

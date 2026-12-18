@@ -1,5 +1,9 @@
 # PyStrict (`pys`)
 
+[![CI](https://github.com/xarhang/pystrict/actions/workflows/ci.yml/badge.svg)](https://github.com/xarhang/pystrict/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB.svg)](https://www.python.org/)
+
 A Rust-based CLI, static type checker, and hybrid C++20 hot-loop compiler for Python 3.12+.
 
 PyStrict works on standard `.py` files as well as `.pys` files (which add `interface` declarations, inline `{ key: type }` annotations, strict-by-default checking, and an auto-imported typing prelude). Anything `.pys` compiles can also be exported back to plain `.py` and `.pyi` files via `pys emit-py`.
@@ -103,5 +107,6 @@ Common commands:
 - [CHANGELOG.md](./CHANGELOG.md) — Version history.
 - [PLAN.md](./PLAN.md) — Architecture, design trade-offs, and roadmap.
 - [PROJECT_INDEX.md](./PROJECT_INDEX.md) — File/symbol registry and verification log.
-- [llms.txt](./llms.txt) — Compact CLI and `.pys` syntax reference.
+- [llms.txt](./llms.txt) — Compact CLI and `.pys` syntax reference (`pys docs --llm`).
+- [llms-full.txt](./llms-full.txt) — Complete single-file reference for AI coding agents (`pys docs --llm-full`).
 - [LICENSE](./LICENSE) — MIT License.

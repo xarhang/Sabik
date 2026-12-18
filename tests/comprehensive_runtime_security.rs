@@ -270,6 +270,19 @@ fn lsp_did_change_clears_diagnostics_when_fixed() {
         "expected cleared diagnostics, got: {:?}",
         r2
     );
+
+    // Close document -> removed from cache and diagnostics cleared
+    let close_msg = json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didClose",
+        "params": { "textDocument": { "uri": uri } }
+    });
+    let r3 = handle_lsp_message(&close_msg, &mut ws);
+    assert!(r3[0]["params"]["diagnostics"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(!ws.documents.contains_key(uri));
 }
 
 #[test]

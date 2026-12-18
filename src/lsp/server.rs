@@ -102,6 +102,22 @@ pub fn handle_lsp_message(msg: &Value, state: &mut LspState) -> Vec<Value> {
             }
             Vec::new()
         }
+        "textDocument/didClose" => {
+            let uri = params["textDocument"]["uri"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
+            state.documents.remove(&uri);
+            state.cache.remove(&uri);
+            vec![json!({
+                "jsonrpc": "2.0",
+                "method": "textDocument/publishDiagnostics",
+                "params": {
+                    "uri": uri,
+                    "diagnostics": []
+                }
+            })]
+        }
         "textDocument/hover" => {
             let uri = params["textDocument"]["uri"].as_str().unwrap_or("");
             let line_0 = params["position"]["line"].as_u64().unwrap_or(0) as usize;

@@ -11,3 +11,4 @@ pub mod runtime;
 pub mod source_map;
 
 pub const LLMS_SPEC: &str = include_str!("../llms.txt");
+pub const LLMS_FULL_SPEC: &str = include_str!("../llms-full.txt");

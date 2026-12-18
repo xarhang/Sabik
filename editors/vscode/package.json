@@ -1,7 +1,7 @@
 {
   "name": "pystrict-vscode",
   "displayName": "PyStrict (.pys)",
-  "description": "Syntax highlighting and language configuration for PyStrict (.pys) files",
+  "description": "Syntax highlighting, live diagnostics, and tier/effect hover via `pys lsp` for PyStrict (.pys) files",
   "version": "0.1.0",
   "publisher": "pystrict",
   "license": "MIT",
@@ -11,6 +11,10 @@
   "categories": [
     "Programming Languages"
   ],
+  "activationEvents": [
+    "onLanguage:pystrict"
+  ],
+  "main": "./extension.js",
   "contributes": {
     "languages": [
       {

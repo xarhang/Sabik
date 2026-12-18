@@ -16,7 +16,7 @@ use crate::runtime::embedded_py::execute_embedded;
 use crate::runtime::executor::{execute_file, run_test_suite};
 use crate::runtime::pkg_manager::add_packages;
 use crate::runtime::sandbox::{execute_in_sandbox, SandboxPolicy};
-use crate::LLMS_SPEC;
+use crate::{LLMS_FULL_SPEC, LLMS_SPEC};
 use clap::{Parser, Subcommand};
 use std::io::Read;
 use std::path::PathBuf;
@@ -144,10 +144,12 @@ pub enum Commands {
         #[arg(long)]
         force: bool,
     },
-    /// Print language & CLI documentation (`--llm` emits concise `<2,000`-token `llms.txt`)
+    /// Print language & CLI documentation (`--llm` emits concise `<2,000`-token `llms.txt`; `--llm-full` emits full reference)
     Docs {
         #[arg(long)]
         llm: bool,
+        #[arg(long = "llm-full")]
+        llm_full: bool,
     },
     /// Deterministic canonical formatter for `.pys` and `.py`
     Fmt {
@@ -570,8 +572,10 @@ pub fn run_cli() -> ExitCode {
             }
         },
 
-        Commands::Docs { llm } => {
-            if llm {
+        Commands::Docs { llm, llm_full } => {
+            if llm_full {
+                print!("{}", LLMS_FULL_SPEC);
+            } else if llm {
                 print!("{}", LLMS_SPEC);
             } else {
                 println!("PyStrict (`pys`) CLI Reference:\n");

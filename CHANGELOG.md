@@ -7,9 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- Open-source governance and documentation: `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub issue/PR templates, and `docs/` (`language-guide.md`, `cli-reference.md`, `error-codes.md`).
+- Open-source governance and documentation: `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub issue/PR templates, `.github/dependabot.yml`, `llms-full.txt` (`pys docs --llm-full`), and `docs/` (`language-guide.md`, `cli-reference.md`, `error-codes.md`).
+- Zero-dependency VS Code / Cursor extension LSP client (`editors/vscode/extension.js`) wired to `pys lsp` (with `textDocument/didClose` cleanup) plus live diagnostics and hover.
 - World-class verification suite (`87` tests total): Tier-0 deep audit suite (`tests/tier0_deep_audit.rs`), AddressSanitizer + UndefinedBehaviorSanitizer + `-Wall -Wextra -Werror` on generated C++20, ThreadSanitizer (`-fsanitize=thread`) on multi-core `par_range`, Csmith-style 50-program random differential fuzzer, 8-process cold-cache atomic `.so` stress test, 8-thread concurrent `.so` & sandbox stress tests, Landlock symlink escape & `RLIMIT_FSIZE`/`RLIMIT_AS` containment, 1,000-case no-panic UTF-8/syntax fuzz harness, 100% host Python stdlib top-level corpus, and adversarial torture tests.
-- CI enforcement for `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and C++20 compiler availability.
+- CI enforcement for `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, macOS compilation/core test job, and SHA-256 checksums (`*.tar.gz.sha256`) on releases.
 - Native C++20 bridge compilation for multi-file `.pys` imports via `sys.meta_path` (`pys_native.compile_pys_module`) and source-mapped tracebacks in `pys run --embedded`.
 
 ### Fixed

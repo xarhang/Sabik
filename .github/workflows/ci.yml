@@ -7,13 +7,14 @@ on:
     branches: [main]
 
 jobs:
-  test:
+  linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -32,3 +33,17 @@ jobs:
           ./target/release/pys run examples/valid.pys
           ./target/release/pys run examples/hot_loop.pys
           ./target/release/pys explain examples/hot_loop.pys --json
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check compilation on macOS
+        run: cargo check --all-targets
+      - name: Run core tests on macOS
+        run: cargo test --lib --test phase1a_core

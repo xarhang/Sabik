@@ -58,7 +58,7 @@ pystrict/
 
 ---
 
-## 4. Implementation Status (`v0.1.0` — 31/31 tests passing)
+## 4. Implementation Status (`v0.1.0` — 87/87 tests passing)
 
 - **Core Frontend & Static Analysis:** `ruff_python_parser = "=0.0.24"` (`PY314`), UTF-8 `SourceMap`, `FixPatch`, `HirModule`, transitive `@pure`/`@allow` (`E011`), `par_range` verifier (`E012`), `pys explain`, `pys inspect`, `pys emit-py`, `pys init`, `pys test`.
 - **AI-Native Tooling & Linux Sandbox:** Child-isolated Linux Landlock + Seccomp-BPF + `env_clear` sandbox, `pys context`, `pys schema`, `pys test --fuzz`, `pys mcp` (`check_virtual`).

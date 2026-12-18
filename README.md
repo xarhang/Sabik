@@ -5,9 +5,16 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB.svg)](https://www.python.org/)
 
-A Rust-based CLI, static type checker, and hybrid C++20 hot-loop compiler for Python 3.12+.
+A Rust-based CLI, static type checker, hybrid C++20 hot-loop compiler, and Linux kernel sandbox built for **AI engineering teams and Python production compute modules**.
 
-PyStrict works on standard `.py` files as well as `.pys` files (which add `interface` declarations, inline `{ key: type }` annotations, strict-by-default checking, and an auto-imported typing prelude). Anything `.pys` compiles can also be exported back to plain `.py` and `.pyi` files via `pys emit-py`.
+Rather than acting as an untyped drop-in JIT or forcing a rewrite away from Python, PyStrict runs alongside your existing `.venv`, `uv`, NumPy, PyTorch, and FastAPI setup. Existing `.py` files execute unchanged (zero lock-in), while `.pys` modules add `interface` declarations, inline `{ key: type }` annotations, and an auto-imported typing prelude—all backed by one shared typed HIR (`HirModule`) and exportable back to plain `.py` + `.pyi` via `pys emit-py`.
+
+### Why One Shared HIR?
+Because PyStrict keeps type, effect, and loop information inside a single `HirModule`, it handles four workflows that separate stacked tools cannot share cleanly:
+1. **`interface` & `list[Interface]` in C++20 loops with BigInt safety:** Unlike Numba (which rejects `TypedDict`/Pydantic) or Cython (silent `int64` overflow in `.pyx`), scalar `interface` and `list[Interface]` loops compile to C++20 and trap integer overflow cleanly back to Python `int`.
+2. **One type definition across three boundaries:** Static checks, zero-cost verified internal calls, recursive `parse_json[T]` validation on untrusted inputs, and `pys schema --target mcp|openai|gemini` all read the same type table.
+3. **Compile-time `@pure`/`@allow` + `<5ms` Linux kernel sandbox:** Capability contracts (`E011`) and child-process `Landlock` + `Seccomp-BPF` isolation protect untrusted tool execution without Docker overhead.
+4. **In-RAM AI verification (`pys mcp`):** Agents run `check_virtual` without writing temporary files and receive type errors, `FixPatch` edits, `@pure` violations, and C++→Python tier regressions in a single JSON response.
 
 ---
 
@@ -33,10 +40,10 @@ Measured on Linux `x86_64` (AVX2) against `CPython 3.14.4` (warm `.pys` cache, 2
 
 | Workload | CPython 3.14.4 | `pys run` (warm cache) | Speedup |
 |---|---:|---:|---:|
-| `sum_sq` (checked `int64` loop) | `83.94 ms` | `1.08 ms` | `77.7x` |
-| `par_sum_sq` (`par_range` multi-thread) | `84.44 ms` | `0.81 ms` | `104.2x` |
-| `dot_f64` (`f64_array` buffer) | `115.33 ms` | `2.35 ms` | `49.1x` |
-| `struct_loop` (`interface Point` loop) | `264.26 ms` | `1.48 ms` | `178.6x` |
+| `sum_sq` (checked `int64` loop) | `143.99 ms` | `1.41 ms` | `102.1x` |
+| `par_sum_sq` (`par_range` multi-thread) | `148.19 ms` | `6.01 ms` | `24.7x` |
+| `dot_f64` (`f64_array` buffer) | `139.12 ms` | `3.14 ms` | `44.3x` |
+| `struct_loop` (`interface Point` loop) | `364.61 ms` | `1.78 ms` | `204.8x` |
 
 Note: These benchmarks measure pure CPU-bound loops where C++20 codegen applies. First-run cold compilation invokes `g++`/`clang++` (~130–280 ms per uncached region). I/O-bound, database, or dynamic Python workloads run at normal CPython speed.
 

@@ -110,7 +110,7 @@ def par_sum_sq(n: int) -> int:
     return total
 ```
 
-- Use `pys explain <file>` to inspect which execution tier each function receives (`NativeScalar`, `NativeBuffer`, `NativeParallel`, or `PythonFallback`) and why.
+- Use `pys explain <file>` to inspect which execution tier each function receives (`native-simd-nogil`, `native-scalar`, `python-zero-cost`, or `python-fallback`) and why.
 - Use `pys inspect <file> --target cpp` to view the exact C++20 code generated.
 - Non-reductive shared mutations inside `par_range` are rejected at compile time with `E012`.
 - Without a C++ compiler (or with `PYS_NO_CXX=1`), functions fall back cleanly to CPython with identical semantics.

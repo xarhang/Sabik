@@ -49,6 +49,7 @@
         </button>
         <nav id="nav-links" class="nav-links" aria-label="Primary navigation">
           <a href="./docs/">Docs</a>
+          <a href="#why-hir">Why Shared HIR</a>
           <a href="#pipeline">Architecture</a>
           <a href="#benchmarks">Benchmarks</a>
           <a href="#limitations">Scope</a>
@@ -74,10 +75,11 @@
             for Python 3.12+
           </h1>
           <p class="hero-lead">
-            <code>PyStrict</code> (<code>pys</code>) is a single-binary Rust toolchain that statically
-            checks <code>.pys</code> and standard <code>.py</code> files, compiles pure numeric loops
-            to Python-exact C++20 shared libraries, and executes untrusted scripts inside an isolated
-            Linux kernel sandbox.
+            <code>PyStrict</code> (<code>pys</code>) is a single-binary Rust toolchain for AI &amp;
+            production Python engineering. Keep your existing <code>.venv</code>, <code>uv</code>,
+            NumPy, FastAPI, and <code>.py</code> codebase intact while writing strict
+            <code>.pys</code> modules that share one typed HIR across static checks, JSON
+            schemas, BigInt-safe C++20 struct loops, and a Linux kernel sandbox.
           </p>
           <div class="cta-row">
             <a class="btn btn-primary" href="./docs/">
@@ -202,7 +204,44 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
       </div>
     </section>
 
-    <section id="pipeline" class="section">
+    <section id="why-hir" class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">Why Shared HIR</span>
+          <h2>Built for AI &amp; Python teams—not as a blind untyped JIT</h2>
+          <p class="section-sub">
+            Separate Python tools discard type information between stages. Because <code>pys</code>
+            feeds every backend from one <code>HirModule</code>, it bridges four gaps that stacked
+            single-purpose tools cannot connect—without locking you out of standard <code>.py</code>:
+          </p>
+        </div>
+
+        <div class="pipeline-grid reveal">
+          <article class="pipe-step">
+            <span class="pipe-num">01 · Typed Structs → C++20</span>
+            <h3><code>interface</code> Loops with BigInt Safety</h3>
+            <p>Numba rejects <code>TypedDict</code>/Pydantic and Cython silently overflows <code>int64</code>. <code>pys</code> compiles <code>interface</code> and <code>list[Interface]</code> loops to C++20 and traps overflow back to Python <code>int</code>.</p>
+          </article>
+          <article class="pipe-step">
+            <span class="pipe-num">02 · Zero Duplicate Schemas</span>
+            <h3>One Type, Three Boundaries</h3>
+            <p>Write <code>interface</code> once for static checking, zero-cost internal calls, recursive <code>parse_json[T]</code> validation at untrusted boundaries, and <code>pys schema</code> output for MCP/OpenAI/Gemini.</p>
+          </article>
+          <article class="pipe-step">
+            <span class="pipe-num">03 · Compile + Kernel Guard</span>
+            <h3><code>@pure</code> Effects + <code>&lt;5ms</code> Sandbox</h3>
+            <p>Verify side-effect contracts transitively at compile time (<code>E011</code>), and run untrusted code in a Linux child process with Landlock, Seccomp-BPF, <code>rlimit</code>, and env scrubbing.</p>
+          </article>
+          <article class="pipe-step">
+            <span class="pipe-num">04 · AI Feedback Loop</span>
+            <h3>In-RAM Checks + Perf Guard</h3>
+            <p><code>pys mcp</code> (<code>check_virtual</code>) returns type errors, <code>FixPatch</code> diffs, capability violations, and C++→Python tier regressions in one call without touching disk.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="pipeline" class="section section-alt">
       <div class="container">
         <div class="section-head reveal">
           <span class="eyebrow">Architecture</span>
@@ -239,7 +278,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
       </div>
     </section>
 
-    <section class="section section-alt">
+    <section class="section">
       <div class="container">
         <div class="section-head reveal">
           <span class="eyebrow">Capabilities</span>
@@ -299,7 +338,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
       </div>
     </section>
 
-    <section id="benchmarks" class="section">
+    <section id="benchmarks" class="section section-alt">
       <div class="container">
         <div class="section-head reveal">
           <span class="eyebrow">Performance</span>
@@ -421,7 +460,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
       </div>
     </section>
 
-    <section id="limitations" class="section section-alt">
+    <section id="limitations" class="section">
       <div class="container">
         <div class="section-head reveal">
           <span class="eyebrow">Transparency</span>

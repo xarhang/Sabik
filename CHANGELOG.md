@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-18
+
 ### Added
 - Portable AI coding agent skill ([`skills/pystrict/SKILL.md`](./skills/pystrict/SKILL.md)) installable via `npx skills add xarhang/pystrict` or manual `.agents/skills/pystrict/` copy across Antigravity, Claude Code, Cursor, Codex, and OpenCode.
 - Upgraded GitHub Actions workflows (`.github/workflows/ci.yml`, `release.yml`, `pages.yml`) to the latest Node 24-compatible action versions (`actions/setup-python@v7`, `actions/configure-pages@v6`, `actions/upload-pages-artifact@v5`, `actions/deploy-pages@v5`, `softprops/action-gh-release@v3`).
@@ -15,23 +17,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - World-class verification suite (`87` tests total): Tier-0 deep audit suite (`tests/tier0_deep_audit.rs`), AddressSanitizer + UndefinedBehaviorSanitizer + `-Wall -Wextra -Werror` on generated C++20, ThreadSanitizer (`-fsanitize=thread`) on multi-core `par_range`, Csmith-style 50-program random differential fuzzer, 8-process cold-cache atomic `.so` stress test, 8-thread concurrent `.so` & sandbox stress tests, Landlock symlink escape & `RLIMIT_FSIZE`/`RLIMIT_AS` containment, 1,000-case no-panic UTF-8/syntax fuzz harness, 100% host Python stdlib top-level corpus, and adversarial torture tests.
 - CI enforcement for `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, SHA-256 Git checkout, full 3-OS matrix (`linux`, `macos`, `windows`), and `.tar.gz`/`.zip` `.sha256` checksums on releases.
 - Native C++20 bridge compilation for multi-file `.pys` imports via `sys.meta_path` (`pys_native.compile_pys_module`) and source-mapped tracebacks in `pys run --embedded`.
-
-### Fixed
-- **Windows Cross-Platform Support (`build.rs`, `config.rs`, `pkg_manager.rs`, `executor.rs`):** Defaulted interpreter resolution to `python` and `Scripts\python.exe` on Windows, enforced `PYTHONUTF8=1`, and used `;` for `PYTHONPATH`.
-- **Embedded `PyO3` Concurrency (`embedded_py.rs`):** Guarded `sys.stdout`/`sys.stderr` redirection with `EMBEDDED_STDIO_LOCK` so parallel `execute_embedded` calls never interleave captured output.
-- **C++20 UB & Semantics (`abi.rs`, `cpp_gen.rs`):** Replaced `std::llabs` with overflow-safe `pys_abs_i64` (avoiding `abs(INT64_MIN)` UB), guarded `range(..., 0)` with `ValueError`, replaced float-to-int casts with `pys_cast_f64_to_i64` (`NaN` -> `ValueError`, `±Inf`/overflow -> BigInt fallback), added `pys_pymod_f64` float `%`, handled literal `-9223372036854775808` cleanly, and guarded null slice writes.
-- **FFI Buffer & UTF-8 Safety (`bridge.rs`):** Validated buffer `ndim == 1`, `itemsize == 8`, format (`q`/`l`/`d`), `readonly`, and C-contiguity before zero-copy pointer access (preventing heap OOB reads on narrow `array('b')` or silent corruption on strided slices), and guarded non-ASCII strings with clean Python fallback so `ord(s[i])` matches Unicode codepoints.
-- **Atomic `.so` Publishing (`compiler.rs`):** Compiled C++20 regions to `region.<pid>.<seq>.cpp` / `libregion.<pid>.<seq>.so.tmp` and atomically renamed into `libregion.so` to eliminate concurrent `dlopen()` partial-ELF races.
-- **Runtime Boundary Validation (`transformer.rs`, `types.rs`):** Added `bytes`, recursive `dict[K, V]`, `list[T]`, union parsing (`_pys_type_to_spec`), and 8-byte array checks to `_pys_check` / `parse_json[...]`; registered `memoryview` and `bytearray` in `TypeEnv::with_prelude()`.
-- **Linux Sandbox Hardening (`sandbox.rs`):** Blocked `x86_64` `x32`-ABI syscalls (`>= 0x40000000`), always blocked `SYS_ptrace` and `SYS_io_uring_setup`, blocked `SYS_socketpair` alongside `SYS_socket`, added `RLIMIT_FSIZE`/`RLIMIT_NOFILE` (applied after Landlock `PathFd` setup to avoid `EMFILE` on multi-threaded callers), added `AtomicU64` temp-dir nonces, and preserved `128 + signal` exit codes.
-- Report `E001` return type mismatch diagnostics at the exact `return` statement line and column instead of the `def` header.
-- Preserve container type when slicing `list[T]`, `i64_array`, `f64_array`, and `bytes` (`squares[:3]` now infers `list[int]` instead of `int`).
-- Allow structural `ObjectShape` literals (e.g. `{"count": 1}`) to assign to typed `dict[str, V]` when all field types are assignable to `V`.
-- Detect outer local `float` variables in `par_range` `E012` determinism checks (not only function parameters).
-
-## [0.1.0] - 2026-12-18
-
-### Added
 - **Frontend & Type Checker (`.pys` and `.py`):**
   - Lexer-verified 0-byte-shift `.pys` preprocessor (`interface` declarations and inline `{ key: type }` annotations) paired with `ruff_python_parser = "=0.0.24"` targeting Python 3.14 syntax.
   - Strict static checking for `.pys` (and `# pys: strict` `.py` files) with `E001`–`E012` diagnostics, machine-applicable `FixPatch` (`--fix`), `--json` output, and `--stdin --as <path>` support.
@@ -49,3 +34,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Tooling & Editor Support:**
   - `pys mcp` stdio MCP server, `pys lsp` incremental stdio Language Server, `pys context`, `pys schema` (`mcp`, `openai`, `gemini`), `pys test --fuzz`, `pys explain`, `pys inspect`, `pys fmt`, `pys add`, `pys build`, `pys init`, and `pys docs --llm`.
   - Local VS Code / Cursor `.pys` TextMate grammar under `editors/vscode/`.
+
+### Fixed
+- **Windows Cross-Platform Support (`build.rs`, `config.rs`, `pkg_manager.rs`, `executor.rs`):** Defaulted interpreter resolution to `python` and `Scripts\python.exe` on Windows, enforced `PYTHONUTF8=1`, and used `;` for `PYTHONPATH`.
+- **Embedded `PyO3` Concurrency (`embedded_py.rs`):** Guarded `sys.stdout`/`sys.stderr` redirection with `EMBEDDED_STDIO_LOCK` so parallel `execute_embedded` calls never interleave captured output.
+- **C++20 UB & Semantics (`abi.rs`, `cpp_gen.rs`):** Replaced `std::llabs` with overflow-safe `pys_abs_i64` (avoiding `abs(INT64_MIN)` UB), guarded `range(..., 0)` with `ValueError`, replaced float-to-int casts with `pys_cast_f64_to_i64` (`NaN` -> `ValueError`, `±Inf`/overflow -> BigInt fallback), added `pys_pymod_f64` float `%`, handled literal `-9223372036854775808` cleanly, and guarded null slice writes.
+- **FFI Buffer & UTF-8 Safety (`bridge.rs`):** Validated buffer `ndim == 1`, `itemsize == 8`, format (`q`/`l`/`d`), `readonly`, and C-contiguity before zero-copy pointer access (preventing heap OOB reads on narrow `array('b')` or silent corruption on strided slices), and guarded non-ASCII strings with clean Python fallback so `ord(s[i])` matches Unicode codepoints.
+- **Atomic `.so` Publishing (`compiler.rs`):** Compiled C++20 regions to `region.<pid>.<seq>.cpp` / `libregion.<pid>.<seq>.so.tmp` and atomically renamed into `libregion.so` to eliminate concurrent `dlopen()` partial-ELF races.
+- **Runtime Boundary Validation (`transformer.rs`, `types.rs`):** Added `bytes`, recursive `dict[K, V]`, `list[T]`, union parsing (`_pys_type_to_spec`), and 8-byte array checks to `_pys_check` / `parse_json[...]`; registered `memoryview` and `bytearray` in `TypeEnv::with_prelude()`.
+- **Linux Sandbox Hardening (`sandbox.rs`):** Blocked `x86_64` `x32`-ABI syscalls (`>= 0x40000000`), always blocked `SYS_ptrace` and `SYS_io_uring_setup`, blocked `SYS_socketpair` alongside `SYS_socket`, added `RLIMIT_FSIZE`/`RLIMIT_NOFILE` (applied after Landlock `PathFd` setup to avoid `EMFILE` on multi-threaded callers), added `AtomicU64` temp-dir nonces, and preserved `128 + signal` exit codes.
+- Report `E001` return type mismatch diagnostics at the exact `return` statement line and column instead of the `def` header.
+- Preserve container type when slicing `list[T]`, `i64_array`, `f64_array`, and `bytes` (`squares[:3]` now infers `list[int]` instead of `int`).
+- Allow structural `ObjectShape` literals (e.g. `{"count": 1}`) to assign to typed `dict[str, V]` when all field types are assignable to `V`.
+- Detect outer local `float` variables in `par_range` `E012` determinism checks (not only function parameters).

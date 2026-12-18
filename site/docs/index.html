@@ -84,7 +84,7 @@
 
       <section id="install" class="docs-section">
         <h2>1. Installation &amp; Editor Setup</h2>
-        <p>Requirements: Rust stable toolchain (<code>cargo</code>), Python 3.12+ (tested on 3.13 and 3.14), and optionally <code>g++</code>, <code>clang++</code>, or <code>zig c++</code> for native C++20 loop compilation.</p>
+        <p>Prebuilt archives with <code>.sha256</code> checksums (linked against Python 3.13) are published on <a href="https://github.com/xarhang/pystrict/releases/tag/v0.1.0">GitHub Releases (<code>v0.1.0</code>)</a>. To build from source for any host Python 3.12–3.14, you need Rust (<code>cargo</code>) and optionally <code>g++</code>, <code>clang++</code>, or <code>zig c++</code> for native C++20 loop compilation:</p>
         <pre data-lang="bash" data-title="Install from source" data-copy><code>git clone https://github.com/xarhang/pystrict.git
 cd pystrict
 ./install.sh     # installs ~/.local/bin/pys

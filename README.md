@@ -62,7 +62,7 @@ Note: These benchmarks measure pure CPU-bound loops where C++20 codegen applies.
 
 ## Installation & Usage
 
-Requirements: Rust (`cargo`), Python 3.12+ (tested on 3.14), and optionally `g++` or `clang++` for native C++20 loop compilation (without a C++ compiler, `pys` falls back cleanly to Python).
+Download prebuilt binaries with `.sha256` checksums from [GitHub Releases (`v0.1.0`)](https://github.com/xarhang/pystrict/releases/tag/v0.1.0) (linked against Python 3.13), or build from source for your local Python 3.12–3.14 via Rust (`cargo`) and optionally `g++` or `clang++` for native C++20 loop compilation (without a C++ compiler, `pys` falls back cleanly to Python):
 
 ```bash
 # Build release binary (or run ./install.sh to install into ~/.local/bin/pys)

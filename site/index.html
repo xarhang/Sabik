@@ -14,6 +14,9 @@
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="PyStrict (pys)">
   <meta name="twitter:description" content="Rust-based static type checker, selective C++20 hot-loop compiler, and Linux sandbox for Python 3.12+.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap">
   <link rel="stylesheet" href="./assets/style.css">
   <script type="application/ld+json">
   {
@@ -35,53 +38,86 @@
   <header class="site-header">
     <div class="container nav-inner">
       <a class="brand" href="./">
-        <img src="./assets/favicon.svg" alt="PyStrict logo" width="26" height="26">
+        <img src="./assets/favicon.svg" alt="PyStrict logo" width="28" height="28">
         <span>PyStrict</span>
         <span class="badge-ver">v0.1.0</span>
       </a>
-      <button id="mobile-menu-btn" class="btn-icon mobile-toggle" type="button" aria-label="Toggle navigation">Menu</button>
-      <nav id="nav-links" class="nav-links" aria-label="Primary navigation">
-        <a href="./docs/">Docs</a>
-        <a href="#benchmarks">Benchmarks</a>
-        <a href="#limitations">Limitations</a>
-        <a href="./llms.txt">llms.txt</a>
-        <a href="https://github.com/xarhang/pystrict">GitHub</a>
+      <div class="nav-right">
+        <button id="mobile-menu-btn" class="btn-icon mobile-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+          <span>Menu</span>
+        </button>
+        <nav id="nav-links" class="nav-links" aria-label="Primary navigation">
+          <a href="./docs/">Docs</a>
+          <a href="#pipeline">Architecture</a>
+          <a href="#benchmarks">Benchmarks</a>
+          <a href="#limitations">Scope</a>
+          <a href="./llms.txt">llms.txt</a>
+          <a href="https://github.com/xarhang/pystrict">GitHub</a>
+        </nav>
         <button id="theme-toggle" class="btn-icon" type="button">Dark</button>
-      </nav>
+      </div>
     </div>
   </header>
 
   <main>
     <section class="hero">
       <div class="container hero-grid">
-        <div>
-          <h1>Strict static typing and selective C++20 loops for Python 3.12+</h1>
+        <div class="hero-anim">
+          <div class="hero-pill">
+            <span class="hero-dot" aria-hidden="true"></span>
+            <span>v0.1.0 · MIT License · Linux, macOS &amp; Windows</span>
+          </div>
+          <h1>
+            Strict static typing and
+            <span class="hero-gradient">selective C++20 loops</span>
+            for Python 3.12+
+          </h1>
           <p class="hero-lead">
-            <code>PyStrict</code> (<code>pys</code>) is a Rust single-binary CLI that statically checks
-            <code>.pys</code> and standard <code>.py</code> files, compiles pure numeric loops to
-            Python-exact C++20 shared libraries, and executes untrusted scripts inside an isolated Linux kernel sandbox.
+            <code>PyStrict</code> (<code>pys</code>) is a single-binary Rust toolchain that statically
+            checks <code>.pys</code> and standard <code>.py</code> files, compiles pure numeric loops
+            to Python-exact C++20 shared libraries, and executes untrusted scripts inside an isolated
+            Linux kernel sandbox.
           </p>
           <div class="cta-row">
-            <a class="btn btn-primary" href="./docs/">Read the Documentation</a>
-            <a class="btn btn-secondary" href="https://github.com/xarhang/pystrict">View on GitHub</a>
-            <a class="btn btn-secondary" href="./llms-full.txt">AI Spec (llms-full.txt)</a>
+            <a class="btn btn-primary" href="./docs/">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+              <span>Read Documentation</span>
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/xarhang/pystrict">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>
+              <span>View on GitHub</span>
+            </a>
+            <a class="btn btn-secondary" href="./llms-full.txt">llms-full.txt</a>
           </div>
-          <p style="font-size: 0.9rem; color: var(--fg-muted); margin: 0;">
-            MIT Licensed · Tested on Linux, macOS, and Windows · Parses Python 3.14 syntax via <code>ruff_python_parser</code>
-          </p>
+          <ul class="hero-checks">
+            <li>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              <span>87/87 tests (ASan, UBSan, TSan)</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              <span>Python 3.14 syntax via ruff_python_parser</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              <span>100% existing .py compatibility</span>
+            </li>
+          </ul>
         </div>
 
-        <div class="install-box">
-          <div class="install-box-title">Build &amp; Run Locally (Source)</div>
-          <pre data-copy><code>git clone https://github.com/xarhang/pystrict.git
+        <div class="hero-anim-delay">
+          <pre data-lang="bash" data-title="Quickstart — Build &amp; Run (Source)" data-copy><code>git clone https://github.com/xarhang/pystrict.git
 cd pystrict
 ./install.sh
 
 pys check examples/valid.pys --json
 pys run examples/hot_loop.pys
 pys run --sandbox examples/valid.pys</code></pre>
-          <p style="font-size: 0.85rem; color: var(--fg-muted); margin: 0.65rem 0 0;">
-            Requires Rust (<code>cargo</code>) and Python 3.12+. A C++20 compiler (<code>g++</code>, <code>clang++</code>, or <code>zig c++</code>) is optional—without one, loops fall back cleanly to CPython.
+          <p class="hero-aside-note">
+            Requires Rust (<code>cargo</code>) and Python 3.12+. A C++20 compiler (<code>g++</code>,
+            <code>clang++</code>, or <code>zig c++</code>) is optional—without one, loops fall back
+            cleanly to CPython.
           </p>
         </div>
       </div>
@@ -89,27 +125,36 @@ pys run --sandbox examples/valid.pys</code></pre>
 
     <section class="section section-alt">
       <div class="container">
-        <h2>Write strict <code>.pys</code>. Export plain Python or native C++20.</h2>
-        <p class="section-sub">
-          <code>interface</code> and inline <code>{ key: type }</code> declarations lower cleanly to standard PEP-649 <code>TypedDict</code> code via <code>pys emit-py</code>, while pure numeric loops compile to checked C++20 shared libraries cached under <code>~/.pys/cache/</code>.
-        </p>
+        <div class="section-head reveal">
+          <span class="eyebrow">Language &amp; Lowering</span>
+          <h2>Write strict <code>.pys</code>. Export plain Python or native C++20.</h2>
+          <p class="section-sub">
+            <code>interface</code> and inline <code>{ key: type }</code> declarations lower cleanly
+            to standard PEP-649 <code>TypedDict</code> code via <code>pys emit-py</code>, while
+            <code>@pure</code> numeric loops compile to checked C++20 shared libraries cached under
+            <code>~/.pys/cache/</code>.
+          </p>
+        </div>
 
-        <div class="code-card">
+        <div class="code-showcase reveal">
           <div class="tab-bar">
-            <div class="tabs" role="tablist">
-              <button class="tab-btn active" type="button" data-tab="pys">app.pys</button>
-              <button class="tab-btn" type="button" data-tab="py">pys inspect --target py</button>
-              <button class="tab-btn" type="button" data-tab="cpp">pys inspect --target cpp</button>
+            <div class="tabs" role="tablist" aria-label="Code transformation views">
+              <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="pys">app.pys</button>
+              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="py">pys inspect --target py</button>
+              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="cpp">pys inspect --target cpp</button>
+            </div>
+            <div class="tab-meta">
+              <span class="lang-pill" data-active-lang>pys</span>
             </div>
           </div>
 
-          <div class="tab-panel active" data-panel="pys">
-            <pre data-copy><code>interface User:
+          <div class="tab-panel active" data-panel="pys" role="tabpanel">
+            <pre data-lang="pys" data-lines="true" data-copy><code>interface User:
     name: str
     age: int
 
 @pure
-def sum_sq(n: int) -> int:
+def sum_sq(n: int) -&gt; int:
     total: int = 0
     for i in range(n):
         total = total + i * i
@@ -120,25 +165,25 @@ user: User = parse_json[User](raw)
 print(user["name"], sum_sq(10))</code></pre>
           </div>
 
-          <div class="tab-panel" data-panel="py">
-            <pre data-copy><code>from __future__ import annotations
+          <div class="tab-panel" data-panel="py" role="tabpanel">
+            <pre data-lang="py" data-lines="true" data-copy><code>from __future__ import annotations
 from typing import TypedDict
 
 class User(TypedDict, total=False):
     name: str
     age: int
 
-def sum_sq(n: int) -> int:
+def sum_sq(n: int) -&gt; int:
     total: int = 0
     for i in range(n):
         total = total + i * i
     return total
 
-# Verified internal calls run with zero runtime type-check wrapper overhead.</code></pre>
+# Verified internal calls run with zero runtime wrapper overhead.</code></pre>
           </div>
 
-          <div class="tab-panel" data-panel="cpp">
-            <pre data-copy><code>// Compiled with: -std=c++20 -O3 -ffp-contract=off -shared -fPIC
+          <div class="tab-panel" data-panel="cpp" role="tabpanel">
+            <pre data-lang="cpp" data-lines="true" data-copy><code>// Compiled with: -std=c++20 -O3 -ffp-contract=off -shared -fPIC
 extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
     int64_t total = (int64_t(0LL));
     if (_pys_trap-&gt;status != PYS_OK) return {};
@@ -157,46 +202,178 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
       </div>
     </section>
 
-    <section class="section">
+    <section id="pipeline" class="section">
       <div class="container">
-        <h2>Core Capabilities</h2>
-        <p class="section-sub">Focused engineering designed to add static guarantees and CPU-loop speed without leaving the Python ecosystem.</p>
-        <div class="grid-3">
-          <div class="card">
-            <h3>Strict Typing + <code>.py</code> Compatibility</h3>
-            <p>Enforces parameter types (<code>E003</code>), reassignment locking (<code>E002</code>), union narrowing (<code>is not None</code> / <code>isinstance</code>), and <code>async</code>/<code>await</code> types in <code>.pys</code>, while executing standard <code>.py</code> scripts unchanged.</p>
-          </div>
-          <div class="card">
-            <h3>Python-Exact C++20 Math</h3>
-            <p>Compiles numeric loops, <code>i64_array</code>/<code>f64_array</code>, <code>interface</code> slices, and <code>par_range</code> with <code>-ffp-contract=off</code>, negative floor division (<code>-7 // 2 == -4</code>), banker's <code>round</code>, and overflow fallback to Python <code>int</code>.</p>
-          </div>
-          <div class="card">
-            <h3>Zero-Cost Internal Boundaries</h3>
-            <p>Statically verified internal calls carry zero runtime check tax. External data parsed via <code>parse_json[T]</code> validates recursively against compile-time schemas (via Rust <code>serde_json</code> in <code>--embedded</code> mode).</p>
-          </div>
-          <div class="card">
-            <h3>Capabilities &amp; Linux Sandbox</h3>
-            <p><code>@pure</code> and <code>@allow("fs_read")</code> check side effects transitively (<code>E011</code>). <code>pys run --sandbox</code> enforces Landlock, Seccomp-BPF (blocking sockets, <code>ptrace</code>, <code>io_uring</code>, <code>x32</code> ABI), env scrubbing, <code>rlimit</code>, and FFI audit hooks.</p>
-          </div>
-          <div class="card">
-            <h3>AI Coding-Agent Native</h3>
-            <p>Built-in stdio MCP server (<code>pys mcp</code>), <code>--stdin --as --json</code> virtual verification, deterministic <code>--fix</code> patches, AST context slicing (<code>pys context</code>), JSON Schema export, and <code>llms.txt</code> / <code>llms-full.txt</code>.</p>
-          </div>
-          <div class="card">
-            <h3>IDE &amp; Single-Binary Toolchain</h3>
-            <p>Includes an incremental stdio LSP server (<code>pys lsp</code>), a zero-dependency VS Code / Cursor extension (<code>editors/vscode/</code>), formatter (<code>pys fmt</code>), standalone bundler (<code>pys build</code>), and plain <code>.py</code>/<code>.pyi</code> emitter.</p>
-          </div>
+        <div class="section-head reveal">
+          <span class="eyebrow">Architecture</span>
+          <h2>Four-stage hybrid compilation pipeline</h2>
+          <p class="section-sub">
+            Static checks and effect analysis run upfront in Rust; pure integer/float hot regions
+            route to cached native <code>.so</code>/<code>.dylib</code>/<code>.dll</code> binaries, while
+            everything dynamic stays on CPython.
+          </p>
+        </div>
+
+        <div class="pipeline-grid reveal">
+          <article class="pipe-step">
+            <span class="pipe-num">01 · Frontend</span>
+            <h3>Zero-Shift Preprocessor &amp; PY314 AST</h3>
+            <p>Lowers <code>interface</code> and inline shapes with exact UTF-8/Unicode byte preservation via <code>ruff_python_parser</code> and verifies types (<code>E001</code>–<code>E010</code>).</p>
+          </article>
+          <article class="pipe-step">
+            <span class="pipe-num">02 · HIR &amp; Effects</span>
+            <h3>Call-Graph Capabilities</h3>
+            <p>Builds typed HIR, proves transitive <code>@pure</code> / <code>@allow</code> side-effect contracts (<code>E011</code>), and verifies <code>par_range</code> race safety (<code>E012</code>).</p>
+          </article>
+          <article class="pipe-step">
+            <span class="pipe-num">03 · Codegen</span>
+            <h3>Selective C++20 &amp; Atomic Cache</h3>
+            <p>Lowers pure loops, <code>i64_array</code>/<code>f64_array</code>, and scalar <code>interface</code> slices into C++20 cached per region under <code>~/.pys/cache/</code>.</p>
+          </article>
+          <article class="pipe-step">
+            <span class="pipe-num">04 · Runtime</span>
+            <h3>Hybrid Executor &amp; Sandbox</h3>
+            <p>Routes calls between native libraries, embedded <code>PyO3</code> / CPython, and optional Linux Landlock + Seccomp-BPF isolation.</p>
+          </article>
         </div>
       </div>
     </section>
 
-    <section id="benchmarks" class="section section-alt">
+    <section class="section section-alt">
       <div class="container">
-        <h2>Measured Benchmarks</h2>
-        <p class="section-sub">
-          Reproducible locally via <code>python3 benchmarks/bench.py</code>. Measured on Linux <code>x86_64</code> (AVX2) against CPython 3.14.4 with warm <code>~/.pys/cache/</code> (2,000,000 iterations each).
-        </p>
-        <div class="table-wrap">
+        <div class="section-head reveal">
+          <span class="eyebrow">Capabilities</span>
+          <h2>Core engineering features</h2>
+          <p class="section-sub">Designed to enforce static contracts and accelerate CPU loops without breaking compatibility with existing Python libraries.</p>
+        </div>
+
+        <div class="grid-3 reveal">
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12l2 2 4-4"/><path d="M21 12c.552 0 1-.448 1-1V8c0-.552-.448-1-1-1h-2V5c0-.552-.448-1-1-1h-3c-.552 0-1-.448-1-1s-.448-1-1-1H8c-.552 0-1 .448-1 1v2H4c-.552 0-1 .448-1 1v3c0 .552.448 1 1 1v5c0 .552.448 1 1 1h14c.552 0 1-.448 1-1v-5z"/></svg>
+            </div>
+            <h3>Strict Typing + <code>.py</code> Compatibility</h3>
+            <p>Enforces parameter types (<code>E003</code>), reassignment locking (<code>E002</code>), union narrowing (<code>is not None</code> / <code>isinstance</code>), and <code>async</code>/<code>await</code> types in <code>.pys</code>, while executing standard <code>.py</code> scripts unchanged.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </div>
+            <h3>Python-Exact C++20 Math</h3>
+            <p>Compiles numeric loops, <code>i64_array</code>/<code>f64_array</code>, <code>interface</code> slices, and <code>par_range</code> with <code>-ffp-contract=off</code>, negative floor division (<code>-7 // 2 == -4</code>), banker's <code>round</code>, and overflow fallback to Python <code>int</code>.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            </div>
+            <h3>Zero-Cost Internal Boundaries</h3>
+            <p>Statically verified internal calls carry zero runtime check tax. External data parsed via <code>parse_json[T]</code> validates recursively against compile-time schemas (via Rust <code>serde_json</code> in <code>--embedded</code> mode).</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h3>Capabilities &amp; Linux Sandbox</h3>
+            <p><code>@pure</code> and <code>@allow("fs_read")</code> check side effects transitively (<code>E011</code>). <code>pys run --sandbox</code> enforces Landlock, Seccomp-BPF (blocking sockets, <code>ptrace</code>, <code>io_uring</code>, <code>x32</code> ABI), env scrubbing, <code>rlimit</code>, and FFI audit hooks.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="18" x2="12" y2="21"/></svg>
+            </div>
+            <h3>AI Coding-Agent Native</h3>
+            <p>Built-in stdio MCP server (<code>pys mcp</code>), <code>--stdin --as --json</code> virtual verification, deterministic <code>--fix</code> patches, AST context slicing (<code>pys context</code>), JSON Schema export, and <code>llms.txt</code> / <code>llms-full.txt</code>.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            </div>
+            <h3>IDE &amp; Single-Binary Toolchain</h3>
+            <p>Includes an incremental stdio LSP server (<code>pys lsp</code>), a zero-dependency VS Code / Cursor extension (<code>editors/vscode/</code>), formatter (<code>pys fmt</code>), standalone bundler (<code>pys build</code>), and plain <code>.py</code>/<code>.pyi</code> emitter.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="benchmarks" class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">Performance</span>
+          <h2>Measured CPU-Loop Benchmarks</h2>
+          <p class="section-sub">
+            Reproducible locally via <code>python3 benchmarks/bench.py</code>. Measured on Linux
+            <code>x86_64</code> (AVX2) against CPython 3.14.4 with warm <code>~/.pys/cache/</code>
+            (2,000,000 iterations each).
+          </p>
+        </div>
+
+        <div class="bench-visual reveal">
+          <div class="bench-card">
+            <div class="bench-card-top">
+              <span class="bench-name"><code>sum_sq</code> · checked <code>int64</code> loop</span>
+              <span class="bench-speedup">102.1x faster</span>
+            </div>
+            <div class="bench-row">
+              <div class="bench-meta"><span>CPython 3.14.4</span><span>143.99 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
+            </div>
+            <div class="bench-row">
+              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>1.41 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="1.0"></div></div>
+            </div>
+          </div>
+
+          <div class="bench-card">
+            <div class="bench-card-top">
+              <span class="bench-name"><code>par_sum_sq</code> · <code>par_range</code> multi-thread</span>
+              <span class="bench-speedup">24.7x faster</span>
+            </div>
+            <div class="bench-row">
+              <div class="bench-meta"><span>CPython 3.14.4</span><span>148.19 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
+            </div>
+            <div class="bench-row">
+              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>6.01 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="4.1"></div></div>
+            </div>
+          </div>
+
+          <div class="bench-card">
+            <div class="bench-card-top">
+              <span class="bench-name"><code>dot_f64</code> · <code>f64_array</code> O(1) buffer</span>
+              <span class="bench-speedup">44.3x faster</span>
+            </div>
+            <div class="bench-row">
+              <div class="bench-meta"><span>CPython 3.14.4</span><span>139.12 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
+            </div>
+            <div class="bench-row">
+              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>3.14 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="2.3"></div></div>
+            </div>
+          </div>
+
+          <div class="bench-card">
+            <div class="bench-card-top">
+              <span class="bench-name"><code>struct_loop</code> · <code>interface Point</code> loop</span>
+              <span class="bench-speedup">204.8x faster</span>
+            </div>
+            <div class="bench-row">
+              <div class="bench-meta"><span>CPython 3.14.4</span><span>364.61 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
+            </div>
+            <div class="bench-row">
+              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>1.78 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="0.5"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-wrap reveal">
           <table>
             <thead>
               <tr>
@@ -211,45 +388,60 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
                 <td><code>sum_sq</code> (checked <code>int64</code> loop)</td>
                 <td class="num">143.99 ms</td>
                 <td class="num">1.41 ms</td>
-                <td class="num">102.1x</td>
+                <td class="num speed-cell">102.1x</td>
               </tr>
               <tr>
                 <td><code>par_sum_sq</code> (<code>par_range</code> multi-thread)</td>
                 <td class="num">148.19 ms</td>
                 <td class="num">6.01 ms</td>
-                <td class="num">24.7x</td>
+                <td class="num speed-cell">24.7x</td>
               </tr>
               <tr>
                 <td><code>dot_f64</code> (<code>f64_array</code> O(1) buffer)</td>
                 <td class="num">139.12 ms</td>
                 <td class="num">3.14 ms</td>
-                <td class="num">44.3x</td>
+                <td class="num speed-cell">44.3x</td>
               </tr>
               <tr>
                 <td><code>struct_loop</code> (<code>interface Point</code> loop)</td>
                 <td class="num">364.61 ms</td>
                 <td class="num">1.78 ms</td>
-                <td class="num">204.8x</td>
+                <td class="num speed-cell">204.8x</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <div class="note-box">
-          <strong>Scope of benchmarks:</strong> These timings measure CPU-bound typed numeric loops where C++20 compilation applies. First-run cold compilation invokes <code>g++</code> or <code>clang++</code> (~130–280 ms per uncached function region). I/O-bound, database, HTTP, and dynamic Python code run at standard CPython speed (<code>1x</code>).
+
+        <div class="callout reveal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <div>
+            <strong>Scope of benchmarks:</strong> These timings measure CPU-bound typed numeric loops where C++20 compilation applies. First-run cold compilation invokes <code>g++</code> or <code>clang++</code> (~130–280 ms per uncached function region). I/O-bound, database, HTTP, and dynamic Python code run at standard CPython speed (<code>1x</code>).
+          </div>
         </div>
       </div>
     </section>
 
-    <section id="limitations" class="section">
+    <section id="limitations" class="section section-alt">
       <div class="container">
-        <h2>Honest Scope &amp; Current Limitations (<code>v0.1.0</code>)</h2>
-        <p class="section-sub">PyStrict is an early open-source release (<code>v0.1.0</code>). Understanding what it intentionally does and does not replace helps pick the right tool:</p>
-        <div class="note-box warn-box">
-          <ul style="margin: 0; padding-left: 1.2rem;">
-            <li><strong>Type checker vs. Pyright/Mypy:</strong> PyStrict checks single-file/local-stub strict types cleanly, including <code>interface</code>, narrowing, <code>async</code>/<code>await</code>, and capabilities, but does not yet implement full PEP <code>ParamSpec</code>/<code>Protocol</code>/<code>@overload</code> or full <code>typeshed</code> coverage for massive legacy Python repositories.</li>
-            <li><strong>Linux-only kernel sandbox:</strong> Landlock LSM and Seccomp-BPF enforcement in <code>pys run --sandbox</code> applies on Linux (<code>x86_64</code> and <code>aarch64</code>). On macOS and Windows, <code>--sandbox</code> only applies environment scrubbing and Python FFI audit hooks—it is not a substitute for Firecracker/gVisor in hostile multi-tenant environments.</li>
-            <li><strong>Prebuilt binaries &amp; Python version:</strong> Release tarballs link dynamically to Python 3.13 via PyO3. Building from source via <code>./install.sh</code> adapts automatically to your host Python 3.12–3.14 via <code>build.rs</code>.</li>
-          </ul>
+        <div class="section-head reveal">
+          <span class="eyebrow">Transparency</span>
+          <h2>Honest Scope &amp; Current Limitations (<code>v0.1.0</code>)</h2>
+          <p class="section-sub">PyStrict is an early open-source release (<code>v0.1.0</code>). Knowing what it intentionally covers—and what it does not replace—helps pick the right tool:</p>
+        </div>
+
+        <div class="scope-grid reveal">
+          <article class="scope-card">
+            <h3>Type checker vs. Pyright / Mypy</h3>
+            <p>PyStrict checks single-file and local-stub strict types cleanly, including <code>interface</code>, narrowing, <code>async</code>/<code>await</code>, and capabilities, but does not yet implement full PEP <code>ParamSpec</code>/<code>Protocol</code>/<code>@overload</code> or full <code>typeshed</code> coverage for massive legacy Python repositories.</p>
+          </article>
+          <article class="scope-card">
+            <h3>Linux-only kernel sandbox</h3>
+            <p>Landlock LSM and Seccomp-BPF enforcement in <code>pys run --sandbox</code> applies on Linux (<code>x86_64</code> and <code>aarch64</code>). On macOS and Windows, <code>--sandbox</code> only applies environment scrubbing and Python FFI audit hooks—it is not a substitute for Firecracker/gVisor in hostile multi-tenant environments.</p>
+          </article>
+          <article class="scope-card">
+            <h3>Prebuilt binaries &amp; Python version</h3>
+            <p>Release tarballs link dynamically to Python 3.13 via PyO3. Building from source via <code>./install.sh</code> adapts automatically to your host Python 3.12–3.14 via <code>build.rs</code>.</p>
+          </article>
         </div>
       </div>
     </section>
@@ -257,7 +449,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <div>PyStrict (<code>pys</code>) · MIT License</div>
+      <div>PyStrict (<code>pys</code>) v0.1.0 · MIT License</div>
       <div class="footer-links">
         <a href="./docs/">Docs</a>
         <a href="./llms.txt">llms.txt</a>

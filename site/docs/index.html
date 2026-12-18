@@ -11,33 +11,53 @@
   <meta property="og:title" content="PyStrict (pys) Documentation">
   <meta property="og:description" content="Language guide, C++20 codegen rules, CLI reference, error codes E001-E012, AI MCP/LSP integration, and Linux sandbox model.">
   <meta property="og:url" content="https://xarhang.github.io/pystrict/docs/">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap">
   <link rel="stylesheet" href="../assets/style.css">
 </head>
 <body>
   <header class="site-header">
     <div class="container nav-inner">
       <a class="brand" href="../">
-        <img src="../assets/favicon.svg" alt="PyStrict logo" width="26" height="26">
+        <img src="../assets/favicon.svg" alt="PyStrict logo" width="28" height="28">
         <span>PyStrict</span>
         <span class="badge-ver">Docs</span>
       </a>
-      <button id="mobile-menu-btn" class="btn-icon mobile-toggle" type="button" aria-label="Toggle navigation">Menu</button>
-      <nav id="nav-links" class="nav-links" aria-label="Primary navigation">
-        <a href="../">Home</a>
-        <a class="active" href="./">Docs</a>
-        <a href="../llms.txt">llms.txt</a>
-        <a href="../llms-full.txt">llms-full.txt</a>
-        <a href="https://github.com/xarhang/pystrict">GitHub</a>
+      <div class="nav-right">
+        <button class="search-pill" type="button" data-open-cmdk aria-label="Open documentation search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span>Search</span>
+          <kbd>/</kbd>
+        </button>
+        <button id="mobile-menu-btn" class="btn-icon mobile-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+          <span>Menu</span>
+        </button>
+        <nav id="nav-links" class="nav-links" aria-label="Primary navigation">
+          <a href="../">Home</a>
+          <a class="active" href="./">Docs</a>
+          <a href="../llms.txt">llms.txt</a>
+          <a href="../llms-full.txt">llms-full.txt</a>
+          <a href="https://github.com/xarhang/pystrict">GitHub</a>
+        </nav>
         <button id="theme-toggle" class="btn-icon" type="button">Dark</button>
-      </nav>
+      </div>
     </div>
   </header>
 
   <div class="container docs-layout">
     <aside class="docs-sidebar" aria-label="Documentation sections">
-      <input id="docs-search" class="docs-search" type="search" placeholder="Search docs... (press /)" aria-label="Search documentation">
+      <button class="docs-search-btn" type="button" data-open-cmdk>
+        <span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          Quick jump...
+        </span>
+        <kbd>Ctrl K</kbd>
+      </button>
+      <input id="docs-filter" class="docs-filter" type="search" placeholder="Filter sections inline..." aria-label="Filter sections inline">
       <ul class="docs-nav">
-        <li><a href="#install">1. Installation &amp; Editor Setup</a></li>
+        <li><a class="active" href="#install">1. Installation &amp; Editor Setup</a></li>
         <li><a href="#language">2. .pys Language Guide</a></li>
         <li><a href="#capabilities">3. @pure, @allow &amp; par_range</a></li>
         <li><a href="#cpp20">4. C++20 Compiler &amp; Parity</a></li>
@@ -49,19 +69,19 @@
     </aside>
 
     <main>
-      <div id="docs-empty" class="docs-empty">No matching documentation sections found. Clear the search box to show all sections.</div>
+      <div id="docs-empty" class="docs-empty">No matching documentation sections found. Clear the filter box to show all sections.</div>
 
       <section id="install" class="docs-section">
         <h2>1. Installation &amp; Editor Setup</h2>
         <p>Requirements: Rust stable toolchain (<code>cargo</code>), Python 3.12+ (tested on 3.13 and 3.14), and optionally <code>g++</code>, <code>clang++</code>, or <code>zig c++</code> for native C++20 loop compilation.</p>
-        <pre data-copy><code>git clone https://github.com/xarhang/pystrict.git
+        <pre data-lang="bash" data-title="Install from source" data-copy><code>git clone https://github.com/xarhang/pystrict.git
 cd pystrict
 ./install.sh     # installs ~/.local/bin/pys
 pys --help</code></pre>
 
         <h3>VS Code / Cursor Extension (Syntax + Live LSP)</h3>
         <p>A zero-dependency extension lives under <code>editors/vscode/</code>. No <code>npm install</code> is required—symlink it and reload your editor to get <code>.pys</code> highlighting, live error diagnostics, and execution-tier hover via <code>pys lsp</code>:</p>
-        <pre data-copy><code>ln -s "$(pwd)/editors/vscode" ~/.vscode/extensions/pystrict-vscode-0.1.0</code></pre>
+        <pre data-lang="bash" data-title="Link local VS Code extension" data-copy><code>ln -s "$(pwd)/editors/vscode" ~/.vscode/extensions/pystrict-vscode-0.1.0</code></pre>
         <p>If <code>pys</code> is not on your shell <code>PATH</code>, set <code>"pystrict.lsp.path": "/path/to/pys"</code> in your editor settings.</p>
       </section>
 
@@ -73,7 +93,7 @@ pys --help</code></pre>
         <p><code>Any</code>, <code>Optional</code>, <code>Union</code>, <code>Callable</code>, <code>Final</code>, <code>Awaitable</code>, <code>TypedDict</code>, <code>i64_array</code>, <code>f64_array</code>, <code>memoryview</code>, <code>bytearray</code>, <code>par_range</code>, <code>parse_json</code>, <code>schema_of</code>, <code>@pure</code>, <code>@allow</code>, <code>@fast_math</code>.</p>
 
         <h3><code>interface</code> &amp; Inline Object Types</h3>
-        <pre data-copy><code>interface User:
+        <pre data-lang="pys" data-title="interfaces.pys" data-lines="true" data-copy><code>interface User:
     name: str
     age: int
     email: str | None = None
@@ -84,10 +104,13 @@ def format_user(u: { name: str, age: int }) -&gt; str:
 # Quoted keys work cleanly for Python reserved keywords:
 def route(msg: { "from": str, "class": str }) -&gt; str:
     return f"{msg['from']}:{msg['class']}"</code></pre>
-        <p><code>interface</code> is a contextual statement keyword (lowered with 0-byte offset shift), so using <code>interface</code> as a regular variable name (<code>interface: str = "eth0"</code>) remains valid.</p>
+        <div class="callout">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <div><code>interface</code> is a contextual statement keyword lowered with 0-byte offset shift, so using <code>interface</code> as a regular variable name (<code>interface: str = "eth0"</code>) remains valid.</div>
+        </div>
 
         <h3>Narrowing, <code>async</code>/<code>await</code>, and <code>parse_json[T]</code></h3>
-        <pre data-copy><code>def describe(v: int | str | None) -&gt; str:
+        <pre data-lang="pys" data-title="narrowing_and_json.pys" data-lines="true" data-copy><code>def describe(v: int | str | None) -&gt; str:
     if v is None:
         return "none"
     if isinstance(v, int):
@@ -104,15 +127,15 @@ counts: dict[str, int] = parse_json[dict[str, int]]('{"hits": 42}')</code></pre>
       <section id="capabilities" class="docs-section">
         <h2>3. Capabilities (<code>@pure</code> / <code>@allow</code>) &amp; <code>par_range</code></h2>
         <p>PyStrict tracks side effects across the entire call graph (<code>fs_read</code>, <code>fs_write</code>, <code>net</code>, <code>env</code>, <code>subprocess</code>, <code>ffi_ctypes</code>, <code>dynamic_exec</code>):</p>
-        <pre data-copy><code>@pure
+        <pre data-lang="pys" data-title="capabilities.pys" data-lines="true" data-copy><code>@pure
 def score(x: int) -&gt; int:
     return x * x
 
 @allow("fs_read")
 def read_file(path: str) -&gt; str:
     return open(path).read()</code></pre>
-        <p>Calling <code>os.getenv</code>, <code>open</code>, <code>eval</code>, <code>exec</code>, <code>__import__</code>, or <code>socket</code> anywhere inside a <code>@pure</code> call graph triggers compile-time diagnostic <code>E011</code>.</p>
-        <p><code>for i in par_range(n):</code> compiles integer reductions to multi-threaded C++20 <code>std::thread</code> workers when <code>n &gt;= 16384</code>, and rejects shared container mutations, unsafe indexed writes, and non-<code>@fast_math</code> float reductions at compile time with <code>E012</code>.</p>
+        <p>Calling <code>os.getenv</code>, <code>open</code>, <code>eval</code>, <code>exec</code>, <code>__import__</code>, or <code>socket</code> anywhere inside a <code>@pure</code> call graph triggers compile-time diagnostic <span class="err-code">E011</span>.</p>
+        <p><code>for i in par_range(n):</code> compiles integer reductions to multi-threaded C++20 <code>std::thread</code> workers when <code>n &gt;= 16384</code>, and rejects shared container mutations, unsafe indexed writes, and non-<code>@fast_math</code> float reductions at compile time with <span class="err-code">E012</span>.</p>
       </section>
 
       <section id="cpp20" class="docs-section">
@@ -167,18 +190,18 @@ def read_file(path: str) -&gt; str:
               <tr><th>Code</th><th>Name</th><th>Trigger</th></tr>
             </thead>
             <tbody>
-              <tr><td><code>E001</code></td><td>TypeMismatch</td><td>Return value, call argument, binary operation, or <code>await</code> operand type mismatch</td></tr>
-              <tr><td><code>E002</code></td><td>IncompatibleReassignment</td><td>Reassigning an existing typed variable to an incompatible type</td></tr>
-              <tr><td><code>E003</code></td><td>MissingTypeAnnotation</td><td>Missing parameter annotation in strict mode (auto-fixable with <code>--fix</code>)</td></tr>
-              <tr><td><code>E004</code></td><td>InterfaceFieldError</td><td>Missing required field or wrong field type on an <code>interface</code> or inline object</td></tr>
-              <tr><td><code>E005</code></td><td>UndefinedSymbol</td><td>Reference to an undeclared variable, function, or type</td></tr>
-              <tr><td><code>E006</code></td><td>ArityMismatch</td><td>Wrong positional argument count in strict function call</td></tr>
-              <tr><td><code>E007</code></td><td>InvalidSubscript</td><td>Invalid key name or subscript on <code>interface</code> or container</td></tr>
-              <tr><td><code>E008</code></td><td>SyntaxError</td><td>Syntax error reported by Python 3.14 parser</td></tr>
-              <tr><td><code>E009</code></td><td>RuntimeValidationError</td><td>Payload mismatch in <code>parse_json[T]</code> or untrusted entrypoint boundary</td></tr>
-              <tr><td><code>E010</code></td><td>ImportResolutionError</td><td>Imported module or stub could not be resolved</td></tr>
-              <tr><td><code>E011</code></td><td>CapabilityViolation</td><td><code>@pure</code> or <code>@allow(...)</code> function directly or transitively invokes disallowed side effect</td></tr>
-              <tr><td><code>E012</code></td><td>ParallelSafetyError</td><td>Unsafe write, shared container mutation, or non-<code>@fast_math</code> float reduction in <code>par_range</code></td></tr>
+              <tr><td><span class="err-code">E001</span></td><td>TypeMismatch</td><td>Return value, call argument, binary operation, or <code>await</code> operand type mismatch</td></tr>
+              <tr><td><span class="err-code">E002</span></td><td>IncompatibleReassignment</td><td>Reassigning an existing typed variable to an incompatible type</td></tr>
+              <tr><td><span class="err-code">E003</span></td><td>MissingTypeAnnotation</td><td>Missing parameter annotation in strict mode (auto-fixable with <code>--fix</code>)</td></tr>
+              <tr><td><span class="err-code">E004</span></td><td>InterfaceFieldError</td><td>Missing required field or wrong field type on an <code>interface</code> or inline object</td></tr>
+              <tr><td><span class="err-code">E005</span></td><td>UndefinedSymbol</td><td>Reference to an undeclared variable, function, or type</td></tr>
+              <tr><td><span class="err-code">E006</span></td><td>ArityMismatch</td><td>Wrong positional argument count in strict function call</td></tr>
+              <tr><td><span class="err-code">E007</span></td><td>InvalidSubscript</td><td>Invalid key name or subscript on <code>interface</code> or container</td></tr>
+              <tr><td><span class="err-code">E008</span></td><td>SyntaxError</td><td>Syntax error reported by Python 3.14 parser</td></tr>
+              <tr><td><span class="err-code">E009</span></td><td>RuntimeValidationError</td><td>Payload mismatch in <code>parse_json[T]</code> or untrusted entrypoint boundary</td></tr>
+              <tr><td><span class="err-code">E010</span></td><td>ImportResolutionError</td><td>Imported module or stub could not be resolved</td></tr>
+              <tr><td><span class="err-code">E011</span></td><td>CapabilityViolation</td><td><code>@pure</code> or <code>@allow(...)</code> function directly or transitively invokes disallowed side effect</td></tr>
+              <tr><td><span class="err-code">E012</span></td><td>ParallelSafetyError</td><td>Unsafe write, shared container mutation, or non-<code>@fast_math</code> float reduction in <code>par_range</code></td></tr>
             </tbody>
           </table>
         </div>
@@ -187,7 +210,7 @@ def read_file(path: str) -&gt; str:
       <section id="ai" class="docs-section">
         <h2>7. AI Coding Agent &amp; MCP Integration</h2>
         <p>Run <code>pys init</code> to generate <code>.mcp.json</code> and <code>AGENTS.md</code>. The built-in <code>pys mcp</code> server exposes <code>check_virtual</code>, <code>context</code>, <code>schema</code>, and <code>run_sandbox</code> over stdio JSON-RPC 2.0:</p>
-        <pre data-copy><code>{
+        <pre data-lang="json" data-title=".mcp.json" data-copy><code>{
   "mcpServers": {
     "pystrict": {
       "command": "pys",
@@ -208,14 +231,32 @@ def read_file(path: str) -&gt; str:
           <li><strong>Seccomp-BPF:</strong> Kills foreign architectures and <code>x32</code>-ABI syscalls, always blocks <code>SYS_ptrace</code> and <code>SYS_io_uring_setup</code>, and blocks <code>SYS_socket</code> &amp; <code>SYS_socketpair</code> (TCP, UDP, UNIX sockets) when <code>--allow-net</code> is omitted.</li>
           <li><strong>FFI audit hook:</strong> Blocks importing <code>ctypes</code>, <code>_ctypes</code>, <code>cffi</code>, <code>os.system</code>, and <code>subprocess.Popen</code>.</li>
         </ul>
-        <p>Full vulnerability reporting policy and threat boundaries are documented in <a href="https://github.com/xarhang/pystrict/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+        <div class="callout callout-warn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <div>On macOS and Windows, <code>--sandbox</code> applies environment scrubbing and FFI audit hooks only (kernel Landlock and Seccomp-BPF are Linux-only). See <a href="https://github.com/xarhang/pystrict/blob/main/SECURITY.md">SECURITY.md</a> for the complete threat model.</div>
+        </div>
       </section>
     </main>
   </div>
 
+  <div id="cmdk-modal" class="cmdk-backdrop" role="dialog" aria-modal="true" aria-label="Search documentation">
+    <div class="cmdk-dialog">
+      <div class="cmdk-input-row">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="cmdk-input" class="cmdk-input" type="search" placeholder="Search documentation, CLI commands, E001–E012..." aria-label="Search documentation">
+        <kbd>Esc</kbd>
+      </div>
+      <div id="cmdk-results" class="cmdk-results"></div>
+      <div class="cmdk-footer">
+        <span>Use <kbd>&uarr;</kbd> <kbd>&darr;</kbd> to navigate, <kbd>Enter</kbd> to jump</span>
+        <span>PyStrict Docs</span>
+      </div>
+    </div>
+  </div>
+
   <footer class="site-footer">
     <div class="container footer-inner">
-      <div>PyStrict (<code>pys</code>) Documentation · MIT License</div>
+      <div>PyStrict (<code>pys</code>) v0.1.0 Documentation · MIT License</div>
       <div class="footer-links">
         <a href="../">Home</a>
         <a href="../llms.txt">llms.txt</a>

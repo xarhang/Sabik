@@ -245,7 +245,15 @@ int main() {
         String::from_utf8_lossy(&compile.stderr)
     );
 
-    let run = Command::new(&bin_path).output().unwrap();
+    // Disable ASLR when `setarch` is available so TSan works on Ubuntu 24.04 kernels (32-bit mmap_rnd_bits)
+    let run = match Command::new("setarch")
+        .args([std::env::consts::ARCH, "-R"])
+        .arg(&bin_path)
+        .output()
+    {
+        Ok(out) if !String::from_utf8_lossy(&out.stderr).contains("setarch:") => out,
+        _ => Command::new(&bin_path).output().unwrap(),
+    };
     let _ = std::fs::remove_dir_all(&tmp_dir);
     assert!(
         run.status.success(),

@@ -102,6 +102,41 @@ _pys_sys.addaudithook(_pys_sandbox_audit)
     #[cfg(target_os = "linux")]
     let py_bin_resolved = resolve_executable_path(&python_bin);
     #[cfg(target_os = "linux")]
+    let (extra_rx, extra_ro, py_ld_lib_dir) = {
+        let mut rx = Vec::new();
+        let mut ro = Vec::new();
+        let mut ld_dir: Option<PathBuf> = None;
+        if let Some(prefix) = py_bin_resolved.parent().and_then(|p| p.parent()) {
+            if prefix != Path::new("/usr") && prefix != Path::new("/") {
+                let lib_d = prefix.join("lib");
+                if lib_d.exists() {
+                    ld_dir = Some(lib_d.clone());
+                    rx.push(lib_d);
+                }
+                let lib64_d = prefix.join("lib64");
+                if lib64_d.exists() {
+                    rx.push(lib64_d);
+                }
+                for sub in ["bin", "share"] {
+                    let sd = prefix.join(sub);
+                    if sd.exists() {
+                        ro.push(sd);
+                    }
+                }
+            }
+        }
+        // Also allow unresolved venv prefix if running inside `.venv`/`venv`
+        if let Some(venv_prefix) = python_bin.parent().and_then(|p| p.parent()) {
+            if venv_prefix.is_dir()
+                && venv_prefix != Path::new("/usr")
+                && venv_prefix != Path::new("/")
+            {
+                ro.push(venv_prefix.to_path_buf());
+            }
+        }
+        (rx, ro, ld_dir)
+    };
+    #[cfg(target_os = "linux")]
     let mut cmd = Command::new(&py_bin_resolved);
     #[cfg(not(target_os = "linux"))]
     let mut cmd = Command::new(&python_bin);
@@ -113,6 +148,10 @@ _pys_sys.addaudithook(_pys_sandbox_audit)
     cmd.env_clear();
     cmd.env("LANG", "C.UTF-8");
     cmd.env("PYTHONUTF8", "1");
+    #[cfg(target_os = "linux")]
+    if let Some(ref ld_d) = py_ld_lib_dir {
+        cmd.env("LD_LIBRARY_PATH", ld_d);
+    }
     for key in &policy.allow_env {
         if let Ok(val) = std::env::var(key) {
             cmd.env(key, val);
@@ -128,7 +167,13 @@ _pys_sys.addaudithook(_pys_sandbox_audit)
         let py_exec_clone = py_bin_resolved.clone();
         unsafe {
             cmd.pre_exec(move || {
-                apply_linux_child_sandbox(&policy_clone, &sbx_dir_clone, &py_exec_clone)
+                apply_linux_child_sandbox(
+                    &policy_clone,
+                    &sbx_dir_clone,
+                    &py_exec_clone,
+                    &extra_rx,
+                    &extra_ro,
+                )
             });
         }
     }
@@ -186,6 +231,8 @@ fn apply_linux_child_sandbox(
     policy: &SandboxPolicy,
     sbx_dir: &Path,
     python_exec: &Path,
+    extra_rx: &[PathBuf],
+    extra_ro: &[PathBuf],
 ) -> std::io::Result<()> {
     use landlock::{
         Access, AccessFs, AccessNet, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr,
@@ -252,6 +299,14 @@ fn apply_linux_child_sandbox(
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
         }
     }
+    for exec_path in extra_rx {
+        if exec_path.exists() {
+            let fd = PathFd::new(exec_path).map_err(|e| std::io::Error::other(e.to_string()))?;
+            ruleset = ruleset
+                .add_rule(PathBeneath::new(fd, rx_access))
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
+        }
+    }
     let sbx_fd = PathFd::new(sbx_dir).map_err(|e| std::io::Error::other(e.to_string()))?;
     ruleset = ruleset
         .add_rule(PathBeneath::new(sbx_fd, ro_access))
@@ -264,6 +319,14 @@ fn apply_linux_child_sandbox(
         Path::new("/dev/null"),
         Path::new("/dev/urandom"),
     ] {
+        if ro_path.exists() {
+            let fd = PathFd::new(ro_path).map_err(|e| std::io::Error::other(e.to_string()))?;
+            ruleset = ruleset
+                .add_rule(PathBeneath::new(fd, ro_access))
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
+        }
+    }
+    for ro_path in extra_ro {
         if ro_path.exists() {
             let fd = PathFd::new(ro_path).map_err(|e| std::io::Error::other(e.to_string()))?;
             ruleset = ruleset

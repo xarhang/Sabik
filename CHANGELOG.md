@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- Open-source governance and documentation: `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub issue/PR templates, `.github/dependabot.yml`, `llms-full.txt` (`pys docs --llm-full`), and `docs/` (`language-guide.md`, `cli-reference.md`, `error-codes.md`).
+- Open-source governance and documentation: `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub issue/PR templates, `.github/dependabot.yml`, `llms-full.txt` (`pys docs --llm-full`), `docs/` (`language-guide.md`, `cli-reference.md`, `error-codes.md`), and an SEO-ready GitHub Pages landing & searchable docs site (`site/` + `.github/workflows/pages.yml`).
 - Zero-dependency VS Code / Cursor extension LSP client (`editors/vscode/extension.js`) wired to `pys lsp` (with `textDocument/didClose` cleanup) plus live diagnostics and hover.
 - World-class verification suite (`87` tests total): Tier-0 deep audit suite (`tests/tier0_deep_audit.rs`), AddressSanitizer + UndefinedBehaviorSanitizer + `-Wall -Wextra -Werror` on generated C++20, ThreadSanitizer (`-fsanitize=thread`) on multi-core `par_range`, Csmith-style 50-program random differential fuzzer, 8-process cold-cache atomic `.so` stress test, 8-thread concurrent `.so` & sandbox stress tests, Landlock symlink escape & `RLIMIT_FSIZE`/`RLIMIT_AS` containment, 1,000-case no-panic UTF-8/syntax fuzz harness, 100% host Python stdlib top-level corpus, and adversarial torture tests.
 - CI enforcement for `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, SHA-256 Git checkout, full 3-OS matrix (`linux`, `macos`, `windows`), and `.tar.gz`/`.zip` `.sha256` checksums on releases.

@@ -81,7 +81,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 
 ---
 
-## 3. File & Symbol Registry (86 Verified Files)
+## 3. File & Symbol Registry (94 Verified Files)
 
 | Path | Phase | Status | Lines | SHA-256 (12) | Key Public Symbols / Purpose |
 |---|---|---|---:|---|---|
@@ -89,7 +89,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `PROJECT_INDEX.md` | P0 | `verified` | — | *(self)* | Living architecture/symbol index & verification ledger (paired with `Git`) |
 | `Cargo.toml` | P1A–P3 | `verified` | 34 | `e804e08817f8` | `pystrict` (lib), `pys` (bin), crate metadata, pinned `ruff_python_parser = "=0.0.24"`, `landlock`, `pyo3 0.30.1` |
 | `build.rs` | P3 | `verified` | 37 | `034d58130b68` | Dynamic `python3`/`python` `sysconfig` `INSTSONAME` → `OUT_DIR/LDLIBRARY` symlink |
-| `README.md` | P4 | `verified` | 112 | `1b60f281937a` | Grounded README with badges, benchmarks, usage, VS Code extension & docs links |
+| `README.md` | P4 | `verified` | 114 | `d60f5dd41cfc` | Grounded README with badges, website link, benchmarks, usage, VS Code extension & docs links |
 | `SECURITY.md` | P4 | `verified` | 47 | `f638f8368a3d` | Vulnerability reporting policy & Linux `--sandbox` threat model |
 | `CHANGELOG.md` | P4 | `verified` | 45 | `b428d5946981` | Keep-a-Changelog release history (`[Unreleased]`, `[0.1.0]`) |
 | `CONTRIBUTING.md` | P4 | `verified` | 56 | `415e2cea7d74` | Dev setup, verification commands, engineering rules & PR checklist |
@@ -99,6 +99,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `install.sh` | P4 | `verified` | 19 | `648c5cc9b715` | POSIX installer building/installing `pys` into `~/.local/bin/pys` |
 | `.github/workflows/ci.yml` | P4 | `verified` | 81 | `782ccb50484d` | GitHub Actions CI (`SHA-256` checkout, `rust-cache`, `fmt --check`, `clippy -D warnings`, Linux + macOS + Windows matrix) |
 | `.github/workflows/release.yml` | P4 | `verified` | 66 | `672abb1916a8` | GitHub Actions tag release workflow (`v*`, `SHA-256` checkout) for Linux, macOS & Windows archives + `.sha256` |
+| `.github/workflows/pages.yml` | P4 | `verified` | 46 | `cbe47b9a4e90` | GitHub Pages deployment workflow (SHA-256 checkout, stages `llms.txt`/`llms-full.txt` at site root) |
 | `.github/dependabot.yml` | P4 | `verified` | 10 | `514557e7c518` | Weekly Dependabot security updates for Cargo & GitHub Actions |
 | `.github/ISSUE_TEMPLATE/bug_report.md` | P4 | `verified` | 34 | `f67b06f7da69` | Bug report template with environment & minimal `.pys` repro fields |
 | `.github/ISSUE_TEMPLATE/feature_request.md` | P4 | `verified` | 21 | `f5adcfd3d982` | Feature request template |
@@ -106,6 +107,13 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `docs/language-guide.md` | P4 | `verified` | 116 | `c1311a361bf2` | User guide for `.pys` syntax, capabilities, `parse_json`, and native loops |
 | `docs/cli-reference.md` | P4 | `verified` | 98 | `9f44ca1b66cf` | Complete reference for all 15 `pys` CLI subcommands and flags |
 | `docs/error-codes.md` | P4 | `verified` | 18 | `5fcd652d529e` | Reference table for diagnostics `E001`–`E012` |
+| `site/index.html` | P4 | `verified` | 275 | `e88e1fe27b63` | GitHub Pages landing page with SEO/OG/JSON-LD, 3-tab code showcase, real benchmarks & honest `v0.1.0` scope |
+| `site/docs/index.html` | P4 | `verified` | 230 | `220112bedd4a` | Searchable full documentation portal (install, `.pys` guide, `@pure`/`par_range`, C++20 parity, 15 CLI cmds, `E001`–`E012`, MCP, sandbox) |
+| `site/assets/style.css` | P4 | `verified` | 386 | `00e88c29774f` | Restrained light/dark CSS system with responsive docs sidebar |
+| `site/assets/app.js` | P4 | `verified` | 105 | `8987695114ac` | Theme toggle, tab switcher, copy buttons, and instant `/` docs search |
+| `site/assets/favicon.svg` | P4 | `verified` | 5 | `55e0ef624487` | Minimal `pys` SVG favicon |
+| `site/robots.txt` | P4 | `verified` | 4 | `7de80df66b03` | Search crawler rules + XML sitemap pointer |
+| `site/sitemap.xml` | P4 | `verified` | 23 | `916f2b7ba7ca` | XML sitemap (`/` · `/docs/` · `/llms.txt` · `/llms-full.txt`) |
 | `editors/vscode/package.json` | P4 | `verified` | 55 | `8b4eafccc60a` | VS Code / Cursor `.pys` language, grammar & LSP extension manifest |
 | `editors/vscode/extension.js` | P4 | `verified` | 253 | `df6100b95951` | Zero-dependency stdio LSP client connecting VS Code / Cursor to `pys lsp` (diagnostics + hover) |
 | `editors/vscode/language-configuration.json` | P4 | `verified` | 28 | `c6b47cb541b5` | Brackets, comments & indentation rules for `.pys` |
@@ -201,3 +209,4 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `2026-12-18 10:02` | `P4-LAUNCH-FINAL` | Created `editors/vscode/extension.js`, `llms-full.txt`, `.github/dependabot.yml`; updated `Cargo.toml`, `README.md`, `CHANGELOG.md`, `llms.txt`, `src/lib.rs`, `src/cli.rs`, `src/lsp/server.rs`, `src/project/scaffold.rs`, `editors/vscode/*`, `.github/workflows/*`, `tests/comprehensive_*`, `PROJECT_INDEX.md` | Completed VS Code zero-dependency LSP client (`extension.js` + `didClose`), updated `llms.txt`, added `llms-full.txt` (`pys docs --llm-full`), added crate metadata, macOS CI + `rust-cache`, release `.sha256` checksums, Dependabot, README badges, and removed host-specific paths. | `cargo test`: **87/87 passed**; `cargo clippy --all-targets -- -D warnings`: **0 warnings**; `cargo fmt --check`: **clean**; `cargo build --release`: **passed (0 warnings)**. |
 | `2026-12-18 11:06` | `P4-CI-3OS-SHA256` | Converted local `.git` to `sha256` & pushed `main`; updated `build.rs`, `config.rs`, `pkg_manager.rs`, `executor.rs`, `embedded_py.rs`, `phase1a_core.rs`, `ci.yml`, `release.yml`, `CHANGELOG.md`, `PROJECT_INDEX.md` | Added SHA-256 GitHub Actions checkout, full Linux + macOS + Windows CI/release matrix, Windows `python`/`PYTHONPATH`/`PYTHONUTF8` fixes, and `EMBEDDED_STDIO_LOCK` thread-safety fix in `execute_embedded`. | `cargo test`: **87/87 passed (5x `phase3_runtime` green)**; `cargo clippy --all-targets -- -D warnings`: **0 warnings**; `cargo fmt --check`: **clean**. |
 | `2026-12-18 11:11` | `P4-LINUX-SANDBOX-PREFIX` | Updated `src/runtime/sandbox.rs`, `tests/world_class_verification.rs`, `PROJECT_INDEX.md` | Added Landlock `rx`/`ro` rules & `LD_LIBRARY_PATH` forwarding for non-`/usr` Python installs (`actions/setup-python`, `pyenv`, `uv`, `.venv`), and `setarch -R` ASLR disable for TSan on Ubuntu 24.04 kernels. | `cargo test`: **87/87 passed**; `cargo clippy --all-targets -- -D warnings`: **0 warnings**; `cargo fmt --check`: **clean**. |
+| `2026-12-18 14:07` | `P4-GH-PAGES-SITE` | Created `site/index.html`, `site/docs/index.html`, `site/assets/*`, `site/robots.txt`, `site/sitemap.xml`, `.github/workflows/pages.yml`; updated `README.md`, `CHANGELOG.md`, `PROJECT_INDEX.md` | Added grounded, SEO-ready GitHub Pages landing & searchable docs portal (with JSON-LD, Open Graph, `sitemap.xml`, `robots.txt`, dark/light theme, and automated `pages.yml` deployment staging `llms.txt`/`llms-full.txt`). | XML/HTML/47-link audit: **passed**; `cargo test --lib`: **5/5 passed**; zero host paths. |

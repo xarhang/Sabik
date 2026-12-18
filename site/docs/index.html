@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Documentation — PyStrict (pys)</title>
+  <meta name="description" content="Complete reference for PyStrict (pys): installation, .pys syntax, type checking, C++20 hot-loop compiler, 15 CLI commands, E001-E012 error codes, MCP server, LSP, and Linux sandbox security model.">
+  <link rel="canonical" href="https://xarhang.github.io/pystrict/docs/">
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="PyStrict (pys) Documentation">
+  <meta property="og:description" content="Language guide, C++20 codegen rules, CLI reference, error codes E001-E012, AI MCP/LSP integration, and Linux sandbox model.">
+  <meta property="og:url" content="https://xarhang.github.io/pystrict/docs/">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <img src="../assets/favicon.svg" alt="PyStrict logo" width="26" height="26">
+        <span>PyStrict</span>
+        <span class="badge-ver">Docs</span>
+      </a>
+      <button id="mobile-menu-btn" class="btn-icon mobile-toggle" type="button" aria-label="Toggle navigation">Menu</button>
+      <nav id="nav-links" class="nav-links" aria-label="Primary navigation">
+        <a href="../">Home</a>
+        <a class="active" href="./">Docs</a>
+        <a href="../llms.txt">llms.txt</a>
+        <a href="../llms-full.txt">llms-full.txt</a>
+        <a href="https://github.com/xarhang/pystrict">GitHub</a>
+        <button id="theme-toggle" class="btn-icon" type="button">Dark</button>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container docs-layout">
+    <aside class="docs-sidebar" aria-label="Documentation sections">
+      <input id="docs-search" class="docs-search" type="search" placeholder="Search docs... (press /)" aria-label="Search documentation">
+      <ul class="docs-nav">
+        <li><a href="#install">1. Installation &amp; Editor Setup</a></li>
+        <li><a href="#language">2. .pys Language Guide</a></li>
+        <li><a href="#capabilities">3. @pure, @allow &amp; par_range</a></li>
+        <li><a href="#cpp20">4. C++20 Compiler &amp; Parity</a></li>
+        <li><a href="#cli">5. CLI Reference (15 Commands)</a></li>
+        <li><a href="#errors">6. Error Codes (E001–E012)</a></li>
+        <li><a href="#ai">7. AI Agent &amp; MCP Integration</a></li>
+        <li><a href="#sandbox">8. Linux Sandbox Security Model</a></li>
+      </ul>
+    </aside>
+
+    <main>
+      <div id="docs-empty" class="docs-empty">No matching documentation sections found. Clear the search box to show all sections.</div>
+
+      <section id="install" class="docs-section">
+        <h2>1. Installation &amp; Editor Setup</h2>
+        <p>Requirements: Rust stable toolchain (<code>cargo</code>), Python 3.12+ (tested on 3.13 and 3.14), and optionally <code>g++</code>, <code>clang++</code>, or <code>zig c++</code> for native C++20 loop compilation.</p>
+        <pre data-copy><code>git clone https://github.com/xarhang/pystrict.git
+cd pystrict
+./install.sh     # installs ~/.local/bin/pys
+pys --help</code></pre>
+
+        <h3>VS Code / Cursor Extension (Syntax + Live LSP)</h3>
+        <p>A zero-dependency extension lives under <code>editors/vscode/</code>. No <code>npm install</code> is required—symlink it and reload your editor to get <code>.pys</code> highlighting, live error diagnostics, and execution-tier hover via <code>pys lsp</code>:</p>
+        <pre data-copy><code>ln -s "$(pwd)/editors/vscode" ~/.vscode/extensions/pystrict-vscode-0.1.0</code></pre>
+        <p>If <code>pys</code> is not on your shell <code>PATH</code>, set <code>"pystrict.lsp.path": "/path/to/pys"</code> in your editor settings.</p>
+      </section>
+
+      <section id="language" class="docs-section">
+        <h2>2. <code>.pys</code> Language Guide</h2>
+        <p><code>.pys</code> files enable strict static checking and ergonomic structural types by default. Standard <code>.py</code> files run with full legacy compatibility and can opt into strict mode with <code># pys: strict</code> on line 1 or <code>--strict</code>.</p>
+
+        <h3>Auto-Imported Prelude (no imports required in <code>.pys</code>)</h3>
+        <p><code>Any</code>, <code>Optional</code>, <code>Union</code>, <code>Callable</code>, <code>Final</code>, <code>Awaitable</code>, <code>TypedDict</code>, <code>i64_array</code>, <code>f64_array</code>, <code>memoryview</code>, <code>bytearray</code>, <code>par_range</code>, <code>parse_json</code>, <code>schema_of</code>, <code>@pure</code>, <code>@allow</code>, <code>@fast_math</code>.</p>
+
+        <h3><code>interface</code> &amp; Inline Object Types</h3>
+        <pre data-copy><code>interface User:
+    name: str
+    age: int
+    email: str | None = None
+
+def format_user(u: { name: str, age: int }) -&gt; str:
+    return f"{u['name']} ({u['age']})"
+
+# Quoted keys work cleanly for Python reserved keywords:
+def route(msg: { "from": str, "class": str }) -&gt; str:
+    return f"{msg['from']}:{msg['class']}"</code></pre>
+        <p><code>interface</code> is a contextual statement keyword (lowered with 0-byte offset shift), so using <code>interface</code> as a regular variable name (<code>interface: str = "eth0"</code>) remains valid.</p>
+
+        <h3>Narrowing, <code>async</code>/<code>await</code>, and <code>parse_json[T]</code></h3>
+        <pre data-copy><code>def describe(v: int | str | None) -&gt; str:
+    if v is None:
+        return "none"
+    if isinstance(v, int):
+        return str(v + 1)
+    return v.upper()
+
+async def fetch(x: int) -&gt; int:
+    return x * 2
+
+user: User = parse_json[User]('{"name": "Ada", "age": 30}')
+counts: dict[str, int] = parse_json[dict[str, int]]('{"hits": 42}')</code></pre>
+      </section>
+
+      <section id="capabilities" class="docs-section">
+        <h2>3. Capabilities (<code>@pure</code> / <code>@allow</code>) &amp; <code>par_range</code></h2>
+        <p>PyStrict tracks side effects across the entire call graph (<code>fs_read</code>, <code>fs_write</code>, <code>net</code>, <code>env</code>, <code>subprocess</code>, <code>ffi_ctypes</code>, <code>dynamic_exec</code>):</p>
+        <pre data-copy><code>@pure
+def score(x: int) -&gt; int:
+    return x * x
+
+@allow("fs_read")
+def read_file(path: str) -&gt; str:
+    return open(path).read()</code></pre>
+        <p>Calling <code>os.getenv</code>, <code>open</code>, <code>eval</code>, <code>exec</code>, <code>__import__</code>, or <code>socket</code> anywhere inside a <code>@pure</code> call graph triggers compile-time diagnostic <code>E011</code>.</p>
+        <p><code>for i in par_range(n):</code> compiles integer reductions to multi-threaded C++20 <code>std::thread</code> workers when <code>n &gt;= 16384</code>, and rejects shared container mutations, unsafe indexed writes, and non-<code>@fast_math</code> float reductions at compile time with <code>E012</code>.</p>
+      </section>
+
+      <section id="cpp20" class="docs-section">
+        <h2>4. C++20 Hot-Loop Compiler &amp; Python Semantic Parity</h2>
+        <p>Pure functions with loops over <code>range</code>, <code>par_range</code>, <code>i64_array</code>, <code>f64_array</code>, 64-bit C-contiguous <code>memoryview</code>/NumPy buffers, ASCII <code>str</code>, scalar <code>interface</code>, or <code>list[Interface]</code> lower to headerless C++20 shared libraries cached per region under <code>~/.pys/cache/</code> via atomic temp+rename.</p>
+        <ul>
+          <li><strong>Floating-point accuracy:</strong> Compiled with <code>-ffp-contract=off</code> by default so FMA contraction never changes IEEE-754 rounding relative to CPython.</li>
+          <li><strong>Integer &amp; modulo parity:</strong> Matches Python negative floor division/modulo (<code>-7 // 2 == -4</code>, <code>-7 % 2 == 1</code>), float modulo, and banker's <code>round(2.5) == 2</code>.</li>
+          <li><strong>Overflow &amp; traps:</strong> Hardware <code>__builtin_*_overflow</code>, <code>abs(INT64_MIN)</code>, <code>INT64_MIN // -1</code>, out-of-range <code>int(float)</code>, and large left shifts trap cleanly back to Python's arbitrary-precision <code>int</code>. Zero division, <code>range(..., 0)</code>, <code>int(nan)</code>, and out-of-bounds indices raise standard <code>ZeroDivisionError</code>, <code>ValueError</code>, and <code>IndexError</code>.</li>
+          <li><strong>Safe FFI bridge &amp; UTF-8 guard:</strong> Validates buffer <code>ndim == 1</code>, <code>itemsize == 8</code>, type format, <code>readonly</code>, and contiguity; non-ASCII strings and strided views fall back cleanly to Python so <code>ord("ສ") == 3754</code> matches CPython.</li>
+        </ul>
+      </section>
+
+      <section id="cli" class="docs-section">
+        <h2>5. CLI Reference (15 Commands)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Command</th>
+                <th>Purpose</th>
+                <th>Key Flags</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><code>pys check &lt;file&gt;</code></td><td>Static type &amp; effect check</td><td><code>--json</code>, <code>--fix</code>, <code>--stdin --as &lt;path&gt;</code>, <code>--strict</code></td></tr>
+              <tr><td><code>pys run &lt;file&gt;</code></td><td>Hybrid C++20 + CPython run</td><td><code>--strict</code>, <code>--embedded</code>, <code>--sandbox</code>, <code>--allow-*</code></td></tr>
+              <tr><td><code>pys test [target]</code></td><td>Run contract tests</td><td><code>--json</code>, <code>--fuzz</code></td></tr>
+              <tr><td><code>pys explain &lt;file&gt;</code></td><td>Show tiers, effects &amp; fallbacks</td><td><code>--json</code></td></tr>
+              <tr><td><code>pys inspect &lt;file&gt;</code></td><td>Print generated Python or C++20</td><td><code>--target py|cpp</code></td></tr>
+              <tr><td><code>pys context &lt;file[:sym]&gt;</code></td><td>Minimal AST symbol context slice</td><td><code>--json</code></td></tr>
+              <tr><td><code>pys schema &lt;file&gt;</code></td><td>Generate tool JSON Schemas</td><td><code>--target mcp|openai|gemini</code></td></tr>
+              <tr><td><code>pys emit-py &lt;file&gt;</code></td><td>Export standalone <code>.py</code> + <code>.pyi</code></td><td><code>--out-dir &lt;dir&gt;</code></td></tr>
+              <tr><td><code>pys build &lt;file&gt;</code></td><td>Bundle standalone executable</td><td><code>-o &lt;out&gt;</code>, <code>--target-cpu portable|native</code></td></tr>
+              <tr><td><code>pys fmt &lt;file&gt;</code></td><td>Format <code>.pys</code> / <code>.py</code></td><td><code>--check</code></td></tr>
+              <tr><td><code>pys add &lt;pkgs...&gt;</code></td><td>Install packages into <code>.venv</code></td><td>uses <code>uv</code> or <code>pip</code></td></tr>
+              <tr><td><code>pys init [dir]</code></td><td>Scaffold <code>pys.toml</code>, IDE, MCP, <code>AGENTS.md</code></td><td><code>--force</code></td></tr>
+              <tr><td><code>pys docs</code></td><td>Print AI-readable language spec</td><td><code>--llm</code>, <code>--llm-full</code></td></tr>
+              <tr><td><code>pys lsp</code></td><td>Incremental stdio Language Server</td><td>—</td></tr>
+              <tr><td><code>pys mcp</code></td><td>Stdio JSON-RPC 2.0 MCP Server</td><td>—</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="errors" class="docs-section">
+        <h2>6. Canonical Error Codes (<code>E001</code>–<code>E012</code>)</h2>
+        <p>Use <code>pys check &lt;file&gt; --json</code> for structured machine-readable diagnostics (including byte-exact <code>fix_patch</code> edits) or <code>--fix</code> to apply fixes in place.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Code</th><th>Name</th><th>Trigger</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>E001</code></td><td>TypeMismatch</td><td>Return value, call argument, binary operation, or <code>await</code> operand type mismatch</td></tr>
+              <tr><td><code>E002</code></td><td>IncompatibleReassignment</td><td>Reassigning an existing typed variable to an incompatible type</td></tr>
+              <tr><td><code>E003</code></td><td>MissingTypeAnnotation</td><td>Missing parameter annotation in strict mode (auto-fixable with <code>--fix</code>)</td></tr>
+              <tr><td><code>E004</code></td><td>InterfaceFieldError</td><td>Missing required field or wrong field type on an <code>interface</code> or inline object</td></tr>
+              <tr><td><code>E005</code></td><td>UndefinedSymbol</td><td>Reference to an undeclared variable, function, or type</td></tr>
+              <tr><td><code>E006</code></td><td>ArityMismatch</td><td>Wrong positional argument count in strict function call</td></tr>
+              <tr><td><code>E007</code></td><td>InvalidSubscript</td><td>Invalid key name or subscript on <code>interface</code> or container</td></tr>
+              <tr><td><code>E008</code></td><td>SyntaxError</td><td>Syntax error reported by Python 3.14 parser</td></tr>
+              <tr><td><code>E009</code></td><td>RuntimeValidationError</td><td>Payload mismatch in <code>parse_json[T]</code> or untrusted entrypoint boundary</td></tr>
+              <tr><td><code>E010</code></td><td>ImportResolutionError</td><td>Imported module or stub could not be resolved</td></tr>
+              <tr><td><code>E011</code></td><td>CapabilityViolation</td><td><code>@pure</code> or <code>@allow(...)</code> function directly or transitively invokes disallowed side effect</td></tr>
+              <tr><td><code>E012</code></td><td>ParallelSafetyError</td><td>Unsafe write, shared container mutation, or non-<code>@fast_math</code> float reduction in <code>par_range</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="ai" class="docs-section">
+        <h2>7. AI Coding Agent &amp; MCP Integration</h2>
+        <p>Run <code>pys init</code> to generate <code>.mcp.json</code> and <code>AGENTS.md</code>. The built-in <code>pys mcp</code> server exposes <code>check_virtual</code>, <code>context</code>, <code>schema</code>, and <code>run_sandbox</code> over stdio JSON-RPC 2.0:</p>
+        <pre data-copy><code>{
+  "mcpServers": {
+    "pystrict": {
+      "command": "pys",
+      "args": ["mcp"]
+    }
+  }
+}</code></pre>
+        <p>Agents can load compact rules via <code>pys docs --llm</code> (&lt;2,000 tokens) or the full single-file spec via <code>pys docs --llm-full</code> (also hosted at <a href="../llms.txt">/llms.txt</a> and <a href="../llms-full.txt">/llms-full.txt</a>).</p>
+      </section>
+
+      <section id="sandbox" class="docs-section">
+        <h2>8. Linux Sandbox Security Model (<code>pys run --sandbox</code>)</h2>
+        <p>Inside a forked child process (<code>pre_exec</code>) on Linux (<code>x86_64</code> and <code>aarch64</code>), PyStrict layers 5 kernel &amp; runtime controls without affecting the parent <code>pys</code> / <code>pys mcp</code> process:</p>
+        <ul>
+          <li><strong>Environment scrubbing:</strong> <code>env_clear()</code> strips host tokens/keys unless explicitly listed via <code>--allow-env</code>.</li>
+          <li><strong>Resource caps (<code>setrlimit</code>):</strong> Limits CPU time (<code>--max-time-ms</code>), address space (<code>--max-mem-mb</code>), file write size (<code>RLIMIT_FSIZE</code> 64 MB), and open descriptors (<code>RLIMIT_NOFILE</code> 128).</li>
+          <li><strong>Landlock LSM:</strong> Inode-based filesystem isolation (prevents symlink escapes to <code>/etc/passwd</code>) with explicit <code>--allow-read</code> and <code>--allow-write</code> paths.</li>
+          <li><strong>Seccomp-BPF:</strong> Kills foreign architectures and <code>x32</code>-ABI syscalls, always blocks <code>SYS_ptrace</code> and <code>SYS_io_uring_setup</code>, and blocks <code>SYS_socket</code> &amp; <code>SYS_socketpair</code> (TCP, UDP, UNIX sockets) when <code>--allow-net</code> is omitted.</li>
+          <li><strong>FFI audit hook:</strong> Blocks importing <code>ctypes</code>, <code>_ctypes</code>, <code>cffi</code>, <code>os.system</code>, and <code>subprocess.Popen</code>.</li>
+        </ul>
+        <p>Full vulnerability reporting policy and threat boundaries are documented in <a href="https://github.com/xarhang/pystrict/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>PyStrict (<code>pys</code>) Documentation · MIT License</div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="../llms.txt">llms.txt</a>
+        <a href="../llms-full.txt">llms-full.txt</a>
+        <a href="https://github.com/xarhang/pystrict">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../assets/app.js"></script>
+</body>
+</html>

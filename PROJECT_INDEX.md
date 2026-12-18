@@ -1,6 +1,6 @@
 # PyStrict (`pys`) — Living Project Index & Verification Ledger
 
-> **Purpose:** Complements `Git` for `/home/sahang/Desktop/pystrict`.
+> **Purpose:** Complements `Git` for the `pystrict` repository (`.`).
 > Use `Git` (`git status`, `git diff`, `git commit`) for line-level diffs, rollbacks, and branching; use this file as a fast architectural map (module roles, public symbols, task checklist, and test verification status). Update Sections 1, 2, 3, and 5 before committing verified changes.
 > **Safety Rule:** NEVER run `git restore` (or `git checkout -- <file>` / `git reset --hard`) without explicit user approval.
 
@@ -23,7 +23,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 
 - **Project:** `PyStrict` (binary: `pys`, library: `pystrict`)
 - **Architecture Version:** **`v0.1.0` Complete (Phases 1A, 1B, 2, 3, & 4 Delivered & Verified)**
-- **Workspace Root:** `/home/sahang/Desktop/pystrict`
+- **Workspace Root:** `.` (`pystrict` repository root)
 - **Current Active Phase:** **All 4 Phases Complete (`27 / 27` tasks verified)**
 - **Last Build / Test Status:**
   - `cargo test`: **87 passed, 0 failed, 0 warnings** (`5` unit + `7` Tier-0 deep audit [ASan/UBSan/semantic parity, non-ASCII UTF-8 guard, FFI buffer itemsize/readonly/strided, 8-process cold-cache atomic `.so`, recursive `dict`/`bytes`/`parse_json`, Linux `socketpair`/`RLIMIT_FSIZE`/signal/8-thread sandbox, embedded `.pys` native imports & remapped tracebacks] + `6` world-class verification + `8` adversarial torture + `13` 4-layer compiler hardening + `14` comprehensive frontend/CLI + `7` comprehensive runtime/security + `10` Phase 1A + `5` Phase 1B + `6` Phase 2 + `2` Phase 3 + `4` Phase 4)
@@ -81,45 +81,48 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 
 ---
 
-## 3. File & Symbol Registry (83 Verified Files)
+## 3. File & Symbol Registry (86 Verified Files)
 
 | Path | Phase | Status | Lines | SHA-256 (12) | Key Public Symbols / Purpose |
 |---|---|---|---:|---|---|
 | `PLAN.md` | P0 | `verified` | 75 | `958c5bf9fa0f` | Architecture, verified host decisions, `v0.1.0` status & `Git`+Index workflow |
 | `PROJECT_INDEX.md` | P0 | `verified` | — | *(self)* | Living architecture/symbol index & verification ledger (paired with `Git`) |
-| `Cargo.toml` | P1A–P3 | `verified` | 30 | `0a91677034a3` | `pystrict` (lib), `pys` (bin), pinned `ruff_python_parser = "=0.0.24"`, `landlock`, `pyo3 0.30.1` |
+| `Cargo.toml` | P1A–P3 | `verified` | 34 | `e804e08817f8` | `pystrict` (lib), `pys` (bin), crate metadata, pinned `ruff_python_parser = "=0.0.24"`, `landlock`, `pyo3 0.30.1` |
 | `build.rs` | P3 | `verified` | 36 | `9100f646a4a5` | Dynamic `python3` `sysconfig` `INSTSONAME` → `OUT_DIR/LDLIBRARY` symlink |
-| `README.md` | P4 | `verified` | 107 | `f089efeaad25` | Grounded README with benchmarks, usage, VS Code extension & docs links |
+| `README.md` | P4 | `verified` | 112 | `1b60f281937a` | Grounded README with badges, benchmarks, usage, VS Code extension & docs links |
 | `SECURITY.md` | P4 | `verified` | 47 | `f638f8368a3d` | Vulnerability reporting policy & Linux `--sandbox` threat model |
-| `CHANGELOG.md` | P4 | `verified` | 33 | `a8bcb3a13900` | Keep-a-Changelog release history (`[Unreleased]`, `[0.1.0]`) |
+| `CHANGELOG.md` | P4 | `verified` | 45 | `b428d5946981` | Keep-a-Changelog release history (`[Unreleased]`, `[0.1.0]`) |
 | `CONTRIBUTING.md` | P4 | `verified` | 56 | `415e2cea7d74` | Dev setup, verification commands, engineering rules & PR checklist |
 | `CODE_OF_CONDUCT.md` | P4 | `verified` | 30 | `f7a015844477` | Contributor Covenant v2.1 |
 | `LICENSE` | P4 | `verified` | 21 | `e76be56527cb` | MIT License |
 | `.gitignore` | P4 | `verified` | 16 | `358070526953` | Ignores `/target/`, `.venv/`, `__pycache__/`, `*.so`, `.pys/` |
 | `install.sh` | P4 | `verified` | 19 | `648c5cc9b715` | POSIX installer building/installing `pys` into `~/.local/bin/pys` |
-| `.github/workflows/ci.yml` | P4 | `verified` | 34 | `e03da05a5dd1` | GitHub Actions CI (`cargo fmt --check`, `cargo clippy -D warnings`, `g++` check, `cargo test`, release smoke checks) |
-| `.github/workflows/release.yml` | P4 | `verified` | 39 | `d98e85ca40d2` | GitHub Actions tag release workflow (`v*`) for Linux & macOS tarballs |
+| `.github/workflows/ci.yml` | P4 | `verified` | 49 | `8dea5e50cb4f` | GitHub Actions CI (`rust-cache`, `fmt --check`, `clippy -D warnings`, `g++`, Linux tests + macOS job) |
+| `.github/workflows/release.yml` | P4 | `verified` | 47 | `950f83eba4e4` | GitHub Actions tag release workflow (`v*`) for Linux & macOS tarballs + `.sha256` checksums |
+| `.github/dependabot.yml` | P4 | `verified` | 10 | `514557e7c518` | Weekly Dependabot security updates for Cargo & GitHub Actions |
 | `.github/ISSUE_TEMPLATE/bug_report.md` | P4 | `verified` | 34 | `f67b06f7da69` | Bug report template with environment & minimal `.pys` repro fields |
 | `.github/ISSUE_TEMPLATE/feature_request.md` | P4 | `verified` | 21 | `f5adcfd3d982` | Feature request template |
 | `.github/pull_request_template.md` | P4 | `verified` | 12 | `c9782f4a2cf8` | Pull request verification checklist |
 | `docs/language-guide.md` | P4 | `verified` | 116 | `c1311a361bf2` | User guide for `.pys` syntax, capabilities, `parse_json`, and native loops |
 | `docs/cli-reference.md` | P4 | `verified` | 98 | `9f44ca1b66cf` | Complete reference for all 15 `pys` CLI subcommands and flags |
 | `docs/error-codes.md` | P4 | `verified` | 18 | `5fcd652d529e` | Reference table for diagnostics `E001`–`E012` |
-| `editors/vscode/package.json` | P4 | `verified` | 51 | `fb116062c3c5` | VS Code / Cursor `.pys` language & grammar manifest |
+| `editors/vscode/package.json` | P4 | `verified` | 55 | `8b4eafccc60a` | VS Code / Cursor `.pys` language, grammar & LSP extension manifest |
+| `editors/vscode/extension.js` | P4 | `verified` | 253 | `df6100b95951` | Zero-dependency stdio LSP client connecting VS Code / Cursor to `pys lsp` (diagnostics + hover) |
 | `editors/vscode/language-configuration.json` | P4 | `verified` | 28 | `c6b47cb541b5` | Brackets, comments & indentation rules for `.pys` |
 | `editors/vscode/syntaxes/pystrict.tmLanguage.json` | P4 | `verified` | 26 | `d91b181f26ce` | TextMate grammar highlighting `interface`, prelude types & decorators |
-| `editors/vscode/README.md` | P4 | `verified` | 10 | `9ac6c175db89` | Local installation guide for VS Code / Cursor `.pys` extension |
+| `editors/vscode/README.md` | P4 | `verified` | 14 | `3018cf909898` | Local installation & LSP setup guide for VS Code / Cursor `.pys` extension |
 | `benchmarks/bench.py` | P4 | `verified` | 135 | `c9c2db0e676d` | Reproducible benchmark script (`pys run` vs `python3`) |
-| `llms.txt` | P1A | `verified` | 57 | `4c8e570f774b` | Compact CLI & `.pys` syntax reference embedded via `include_str!` |
+| `llms.txt` | P1A | `verified` | 54 | `952936abca49` | Compact (`<2,000`-token) CLI & `.pys` syntax reference embedded via `include_str!` |
+| `llms-full.txt` | P4 | `verified` | 203 | `51ddfa213f4c` | Complete single-file AI-agent reference (`pys docs --llm-full`) |
 | `src/main.rs` | P1A | `verified` | 5 | `289cf367f227` | `main() -> ExitCode` |
-| `src/lib.rs` | P1A–P4 | `verified` | 13 | `73a8067ce852` | Public exports + `LLMS_SPEC` |
-| `src/cli.rs` | P1A–P4 | `verified` | 653 | `b7adaab93747` | All 15 CLI subcommands (`check`, `run`, `test`, `context`, `schema`, `mcp`, `explain`, `inspect`, `emit-py`, `init`, `docs`, `fmt`, `add`, `build`, `lsp`) |
+| `src/lib.rs` | P1A–P4 | `verified` | 14 | `169dfba58848` | Public exports + `LLMS_SPEC` + `LLMS_FULL_SPEC` |
+| `src/cli.rs` | P1A–P4 | `verified` | 661 | `8d13c67f0461` | All 15 CLI subcommands (including `pys docs --llm-full`) |
 | `src/source_map.rs` | P1A | `verified` | 138 | `5068d2589b58` | `SourcePos`, `SourceMap` (UTF-8 byte ↔ Unicode char-col & traceback line map) |
 | `src/diagnostics.rs` | P1A | `verified` | 245 | `b77447aa2031` | `ErrorCode` (`E001`..`E012`), `FixPatch`, `CheckReport`, `apply_fix_patches()` |
 | `src/project/mod.rs` | P1A | `verified` | 3 | `e2ab8cffced0` | Project module exports |
 | `src/project/config.rs` | P1A | `verified` | 145 | `2e1b9c1e7e9e` | `ProjectConfig`, `TargetCpu`, `has_strict_pragma()`, `resolve_python_interpreter()` |
 | `src/project/cache_db.rs` | P1A | `verified` | 93 | `6d265cdbc719` | `sha256_hex()`, `compute_transitive_key()`, `IncrementalCache` |
-| `src/project/scaffold.rs` | P1A | `verified` | 75 | `0e7c36b240d7` | `init_project()` (`pys.toml`, `.vscode/settings.json`, `.mcp.json`, `AGENTS.md`) |
+| `src/project/scaffold.rs` | P1A | `verified` | 73 | `2e66490b74e7` | `init_project()` (`pys.toml`, `.vscode/settings.json`, `.mcp.json`, `AGENTS.md`) |
 | `src/frontend/mod.rs` | P1A | `verified` | 111 | `05fb09081105` | `compile_source()` full frontend + HIR + effects + region analysis pipeline |
 | `src/frontend/preprocessor.rs` | P1A | `verified` | 131 | `9d0a4cd4fa31` | Lexer-verified 0-byte-shift `preprocess_pys()` |
 | `src/frontend/parser.rs` | P1A | `verified` | 68 | `fe52e0fdfbad` | `parse_module_py314()` (`ruff_python_parser = "=0.0.24"`, `PY314`) |
@@ -153,7 +156,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `src/runtime/native_stdlib.rs` | P3 | `verified` | 116 | `e4e6358b0adb` | `#[pymodule] pys_native` (`json_loads`, `sha256_hex_py`, `read_text`, native-accelerated `compile_pys_module`) |
 | `src/runtime/pkg_manager.rs` | P4 | `verified` | 80 | `8b9ee127fa94` | `add_packages()` (`uv` / `pip` `.venv` delegation) |
 | `src/lsp/mod.rs` | P4 | `verified` | 1 | `faae9312adfb` | LSP module exports |
-| `src/lsp/server.rs` | P4 | `verified` | 294 | `bdd6ea47800c` | `handle_lsp_message()`, `CachedDocument` incremental `sig_sha256` multi-file workspace cache |
+| `src/lsp/server.rs` | P4 | `verified` | 315 | `67faf6d56d2a` | `handle_lsp_message()` (`didOpen`/`didChange`/`didSave`/`didClose`/`hover`), `CachedDocument` incremental `sig_sha256` workspace cache |
 | `examples/valid.pys` | P1A | `verified` | 43 | `3627056e0420` | `interface`, `{k: T}`, PEP 701, Lao UTF-8, `f64_array`, `parse_json`, `schema_of` |
 | `examples/type_error.pys` | P1A | `verified` | 26 | `da86e2ca77a0` | Exercises `E001`, `E002`, `E003`, `E004`, `E007`, `E011` + `FixPatch` |
 | `examples/legacy.py` | P1A | `verified` | 14 | `e200db31d375` | Standard dynamic `.py` + native-eligible typed loop |
@@ -163,8 +166,8 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `tests/phase2_codegen.rs` | P2 | `verified` | 247 | `1ff9b480d34c` | 6 end-to-end Phase 2 tests (bit-exact math, traps, cache, multi-core `par_range`, `static inline` helper, `list[Interface]` slice) |
 | `tests/phase3_runtime.rs` | P3 | `verified` | 52 | `8b8e36064cdb` | 2 end-to-end Phase 3 embedded `PyO3`, multi-file `.pys` & `pys_native.json_loads` auto-routing tests |
 | `tests/phase4_tooling.rs` | P4 | `verified` | 162 | `8cc2fdb313fe` | 4 end-to-end Phase 4 `fmt`, self-contained portable `build`, `lsp` hover & incremental `sig_sha256` workspace tests |
-| `tests/comprehensive_frontend_cli.rs` | P4 | `verified` | 372 | `dc1245b14238` | 14 end-to-end frontend (`E001`–`E012`, pragma, narrowing, `async`, Unicode) & CLI (`--stdin`, `--fix`, `emit-py`, `init`, `fmt`, `schema`, `context`) tests |
-| `tests/comprehensive_runtime_security.rs` | P4 | `verified` | 289 | `d4b224b86045` | 7 end-to-end Tier-1/Tier-3 parity, C++20 safe-trap, `parse_json` validation, Linux sandbox (TCP/UDP/UNIX/`ctypes`/env/write), LSP & MCP tests |
+| `tests/comprehensive_frontend_cli.rs` | P4 | `verified` | 382 | `f9520057ad7a` | 14 end-to-end frontend (`E001`–`E012`, pragma, narrowing, `async`, Unicode) & CLI (`--stdin`, `--fix`, `emit-py`, `init`, `fmt`, `schema`, `context`, `docs --llm-full`) tests |
+| `tests/comprehensive_runtime_security.rs` | P4 | `verified` | 302 | `f101bf753618` | 7 end-to-end Tier-1/Tier-3 parity, C++20 safe-trap, `parse_json` validation, Linux sandbox, LSP (`didChange`/`didClose`) & MCP tests |
 | `tests/compiler_hardening.rs` | P4 | `verified` | 559 | `2e0609390bfa` | 13 4-layer hardening tests: differential C++20-vs-CPython matrix, 1,000-case no-panic fuzz, 80-file Python stdlib corpus, and language/CLI conformance |
 | `tests/adversarial_torture.rs` | P4 | `verified` | 352 | `d450733060b6` | 8 adversarial torture tests: C++20 keyword collision native compilation, `INT64_MIN` negation/negative-step/negative-index, `parse_json` bool-as-int rejection, `@pure` `eval`/`exec`/`__import__`, self-ref `interface`, Linux sandbox escapes (`_ctypes`, `/etc/passwd`, `subprocess`, `RLIMIT_CPU`), CRLF+BOM |
 | `tests/world_class_verification.rs` | P4 | `verified` | 518 | `3ec9b7deb686` | 6 world-class verification tests: ASan+UBSan+`-Wall -Wextra -Werror` on generated C++20, TSan on multi-core `par_range`, Csmith 50-program random differential fuzzer, 8-thread `.so` cache atomic stress test, Landlock symlink escape & memory bomb, full host Python stdlib corpus |
@@ -195,3 +198,4 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `2026-12-18 09:05` | `P4-TORTURE-SUITE` | Created `tests/adversarial_torture.rs`; fixed C++20 keyword collision (`cpp_ident`) in `src/codegen/cpp_gen.rs` and exact `return` line diagnostic in `src/frontend/type_checker.rs`; updated `CHANGELOG.md`, `PROJECT_INDEX.md` | Added adversarial torture suite (C++20 keyword native compilation, `INT64_MIN` negation, negative range/index, `parse_json` bool-as-int, `@pure` bypasses, self-ref `interface`, Linux sandbox escapes & `RLIMIT_CPU`, CRLF+BOM) and fixed 2 real bugs exposed by it. | `cargo test`: **74/74 passed**; `cargo clippy --all-targets -- -D warnings`: **0 warnings**; `cargo fmt --check`: **clean**; `cargo build --release`: **passed**. |
 | `2026-12-18 09:21` | `P4-WORLD-CLASS` | Created `tests/world_class_verification.rs`; fixed signed-overflow UB in `pys_shl_i64` and empty-slice nullptr dereference via `pys_load_elem` in `src/codegen/abi.rs` & `src/codegen/cpp_gen.rs`; updated `CHANGELOG.md`, `PROJECT_INDEX.md` | Added world-class verification suite: ASan+UBSan+`-Wall -Wextra -Werror` on generated C++20, TSan on multi-core `par_range`, Csmith 50-program random differential fuzzer, 8-thread `.so` cache race test, Landlock symlink escape & memory bomb, and full Python stdlib corpus. | `cargo test`: **80/80 passed**; ASan/UBSan/TSan: **0 errors/races**; `cargo clippy --all-targets -- -D warnings`: **0 warnings**; `cargo fmt --check`: **clean**; `cargo build --release`: **passed**. |
 | `2026-12-18 09:44` | `P4-TIER0-HARDEN` | Created `tests/tier0_deep_audit.rs`; hardened `abi.rs`, `cpp_gen.rs`, `compiler.rs`, `bridge.rs`, `transformer.rs`, `types.rs`, `sandbox.rs`, `executor.rs`, `native_stdlib.rs`, `embedded_py.rs`, `.github/workflows/ci.yml`, `CHANGELOG.md`, `PROJECT_INDEX.md` | Closed all 7 Tier-0 audit gaps: C++20 `abs(INT64_MIN)`/`int(NaN)`/`fmod`/`range(...,0)` UB & parity, non-ASCII UTF-8 `StrView` guard, buffer `itemsize=8`/readonly/contiguous verification, atomic `.so` temp+rename publishing, recursive `dict`/`bytes` validation + `memoryview` prelude, Seccomp `x32`/`io_uring`/`socketpair` + post-Landlock `RLIMIT_NOFILE`/`FSIZE` + `128+sig` exit codes, and embedded native `.pys` imports + remapped tracebacks. | `cargo test`: **87/87 passed (5x consecutive Tier-0 runs green)**; `cargo clippy --all-targets -- -D warnings`: **0 warnings**; `cargo fmt --check`: **clean**; `cargo build --release`: **passed**; `bench.py`: **`102.1x`/`204.8x`**. |
+| `2026-12-18 10:02` | `P4-LAUNCH-FINAL` | Created `editors/vscode/extension.js`, `llms-full.txt`, `.github/dependabot.yml`; updated `Cargo.toml`, `README.md`, `CHANGELOG.md`, `llms.txt`, `src/lib.rs`, `src/cli.rs`, `src/lsp/server.rs`, `src/project/scaffold.rs`, `editors/vscode/*`, `.github/workflows/*`, `tests/comprehensive_*`, `PROJECT_INDEX.md` | Completed VS Code zero-dependency LSP client (`extension.js` + `didClose`), updated `llms.txt`, added `llms-full.txt` (`pys docs --llm-full`), added crate metadata, macOS CI + `rust-cache`, release `.sha256` checksums, Dependabot, README badges, and removed host-specific paths. | `cargo test`: **87/87 passed**; `cargo clippy --all-targets -- -D warnings`: **0 warnings**; `cargo fmt --check`: **clean**; `cargo build --release`: **passed (0 warnings)**. |

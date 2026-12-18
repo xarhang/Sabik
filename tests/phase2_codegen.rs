@@ -14,9 +14,7 @@ fn hot_loop_pys_verifies_bit_exact_math_bigint_overflow_structs_and_zero_copy() 
     // 1. Exact int64 native sum_sq(2_000_000)
     assert!(out.stdout.contains("sum_sq(2000000): 2666664666667000000"));
     // 2. Overflow at n=10_000_000 transparently falls back to exact Python BigInt!
-    assert!(out
-        .stdout
-        .contains("sum_sq_bigint: 333333283333335000000"));
+    assert!(out.stdout.contains("sum_sq_bigint: 333333283333335000000"));
     // 3. Zero-copy f64_array dot product
     assert!(out.stdout.contains("dot_f64: 100000.0"));
     // 4. Moat #1: Packed C++20 struct lowering on scalar `interface Point`
@@ -117,7 +115,10 @@ fn per_region_cache_hits_when_caller_changes_and_portable_builds_cleanly() {
     let art2 = compile_or_load_region(&r2[0], TargetCpu::Portable)
         .unwrap()
         .unwrap();
-    assert!(art2.cache_hit, "Expected 0ms per-region cache hit when only caller changed!");
+    assert!(
+        art2.cache_hit,
+        "Expected 0ms per-region cache hit when only caller changed!"
+    );
 }
 
 #[test]

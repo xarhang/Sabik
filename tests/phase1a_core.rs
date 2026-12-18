@@ -36,12 +36,36 @@ fn type_error_pys_emits_expected_codes_and_fix_patch() {
     let res = compile_source(path, &src, false);
     let codes: Vec<ErrorCode> = res.diagnostics.iter().map(|d| d.code).collect();
 
-    assert!(codes.contains(&ErrorCode::E003), "missing E003: {:?}", codes);
-    assert!(codes.contains(&ErrorCode::E001), "missing E001: {:?}", codes);
-    assert!(codes.contains(&ErrorCode::E002), "missing E002: {:?}", codes);
-    assert!(codes.contains(&ErrorCode::E004), "missing E004: {:?}", codes);
-    assert!(codes.contains(&ErrorCode::E007), "missing E007: {:?}", codes);
-    assert!(codes.contains(&ErrorCode::E011), "missing E011: {:?}", codes);
+    assert!(
+        codes.contains(&ErrorCode::E003),
+        "missing E003: {:?}",
+        codes
+    );
+    assert!(
+        codes.contains(&ErrorCode::E001),
+        "missing E001: {:?}",
+        codes
+    );
+    assert!(
+        codes.contains(&ErrorCode::E002),
+        "missing E002: {:?}",
+        codes
+    );
+    assert!(
+        codes.contains(&ErrorCode::E004),
+        "missing E004: {:?}",
+        codes
+    );
+    assert!(
+        codes.contains(&ErrorCode::E007),
+        "missing E007: {:?}",
+        codes
+    );
+    assert!(
+        codes.contains(&ErrorCode::E011),
+        "missing E011: {:?}",
+        codes
+    );
 
     // Verify FixPatch on E003 applies cleanly
     let (patched, applied) = apply_fix_patches(&src, &res.diagnostics);
@@ -105,9 +129,9 @@ def outer() -> str:
 "#;
     let res = compile_source(Path::new("cap_test.pys"), src, false);
     assert!(
-        res.diagnostics
-            .iter()
-            .any(|d| d.code == ErrorCode::E011 && d.message.contains("outer") && d.message.contains("env")),
+        res.diagnostics.iter().any(|d| d.code == ErrorCode::E011
+            && d.message.contains("outer")
+            && d.message.contains("env")),
         "Expected transitive E011 env violation, got: {:?}",
         res.diagnostics
     );

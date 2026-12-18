@@ -172,7 +172,7 @@ fn apply_linux_child_sandbox(
     };
 
     // 1. POSIX rlimit: CPU time & virtual memory cap
-    let cpu_secs = ((policy.max_time_ms + 999) / 1000).max(1);
+    let cpu_secs = policy.max_time_ms.div_ceil(1000).max(1);
     let cpu_lim = libc::rlimit {
         rlim_cur: cpu_secs,
         rlim_max: cpu_secs + 1,
@@ -193,27 +193,32 @@ fn apply_linux_child_sandbox(
     let abi = ABI::V5;
     let mut ruleset_builder = Ruleset::default()
         .handle_access(AccessFs::from_all(abi))
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     if !policy.allow_net {
         ruleset_builder = ruleset_builder
             .handle_access(AccessNet::from_all(abi))
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
     }
 
     let mut ruleset = ruleset_builder
         .create()
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
 
     // Minimal read-only runtime paths required for CPython dynamic linking & stdlib
     let ro_access = AccessFs::ReadFile | AccessFs::ReadDir;
     let rx_access = AccessFs::ReadFile | AccessFs::ReadDir | AccessFs::Execute;
 
     // Allow executing ONLY the Python interpreter binary and shared libraries
-    for exec_path in [python_exec, Path::new("/lib"), Path::new("/lib64"), Path::new("/usr/lib")] {
+    for exec_path in [
+        python_exec,
+        Path::new("/lib"),
+        Path::new("/lib64"),
+        Path::new("/usr/lib"),
+    ] {
         if let Ok(fd) = PathFd::new(exec_path) {
             ruleset = ruleset
                 .add_rule(PathBeneath::new(fd, rx_access))
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
         }
     }
     for ro_path in [
@@ -228,14 +233,14 @@ fn apply_linux_child_sandbox(
         if let Ok(fd) = PathFd::new(ro_path) {
             ruleset = ruleset
                 .add_rule(PathBeneath::new(fd, ro_access))
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
         }
     }
     for p in &policy.allow_read {
         if let Ok(fd) = PathFd::new(p) {
             ruleset = ruleset
                 .add_rule(PathBeneath::new(fd, ro_access))
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
         }
     }
     let rw_access = AccessFs::from_all(abi) & !AccessFs::Execute;
@@ -243,13 +248,13 @@ fn apply_linux_child_sandbox(
         if let Ok(fd) = PathFd::new(p) {
             ruleset = ruleset
                 .add_rule(PathBeneath::new(fd, rw_access))
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
         }
     }
 
     ruleset
         .restrict_self()
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
 
     // 3. Unprivileged Linux Seccomp-BPF blocking UDP/TCP/UNIX `SYS_socket` & `SYS_ptrace`
     // (Closes the Landlock UDP & UNIX socket exfiltration hole without needing user namespaces!)
@@ -261,7 +266,10 @@ fn apply_linux_child_sandbox(
     Ok(())
 }
 
-#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn install_seccomp_block_sockets() -> std::io::Result<()> {
     #[repr(C)]
     struct SockFilter {
@@ -305,15 +313,55 @@ fn install_seccomp_block_sockets() -> std::io::Result<()> {
 
     let filter = [
         // Load arch (offset 4 in seccomp_data)
-        SockFilter { code: BPF_LD | BPF_W | BPF_ABS, jt: 0, jf: 0, k: 4 },
-        SockFilter { code: BPF_JMP | BPF_JEQ | BPF_K, jt: 1, jf: 0, k: AUDIT_ARCH },
-        SockFilter { code: BPF_RET | BPF_K, jt: 0, jf: 0, k: SECCOMP_RET_KILL_PROCESS },
+        SockFilter {
+            code: BPF_LD | BPF_W | BPF_ABS,
+            jt: 0,
+            jf: 0,
+            k: 4,
+        },
+        SockFilter {
+            code: BPF_JMP | BPF_JEQ | BPF_K,
+            jt: 1,
+            jf: 0,
+            k: AUDIT_ARCH,
+        },
+        SockFilter {
+            code: BPF_RET | BPF_K,
+            jt: 0,
+            jf: 0,
+            k: SECCOMP_RET_KILL_PROCESS,
+        },
         // Load syscall nr (offset 0 in seccomp_data)
-        SockFilter { code: BPF_LD | BPF_W | BPF_ABS, jt: 0, jf: 0, k: 0 },
-        SockFilter { code: BPF_JMP | BPF_JEQ | BPF_K, jt: 2, jf: 0, k: SYS_SOCKET },
-        SockFilter { code: BPF_JMP | BPF_JEQ | BPF_K, jt: 1, jf: 0, k: SYS_PTRACE },
-        SockFilter { code: BPF_RET | BPF_K, jt: 0, jf: 0, k: SECCOMP_RET_ALLOW },
-        SockFilter { code: BPF_RET | BPF_K, jt: 0, jf: 0, k: SECCOMP_RET_ERRNO | EPERM },
+        SockFilter {
+            code: BPF_LD | BPF_W | BPF_ABS,
+            jt: 0,
+            jf: 0,
+            k: 0,
+        },
+        SockFilter {
+            code: BPF_JMP | BPF_JEQ | BPF_K,
+            jt: 2,
+            jf: 0,
+            k: SYS_SOCKET,
+        },
+        SockFilter {
+            code: BPF_JMP | BPF_JEQ | BPF_K,
+            jt: 1,
+            jf: 0,
+            k: SYS_PTRACE,
+        },
+        SockFilter {
+            code: BPF_RET | BPF_K,
+            jt: 0,
+            jf: 0,
+            k: SECCOMP_RET_ALLOW,
+        },
+        SockFilter {
+            code: BPF_RET | BPF_K,
+            jt: 0,
+            jf: 0,
+            k: SECCOMP_RET_ERRNO | EPERM,
+        },
     ];
     let prog = SockFprog {
         len: filter.len() as u16,

@@ -95,6 +95,12 @@ Common commands:
 
 ## Documentation
 
+- [docs/language-guide.md](./docs/language-guide.md) — `.pys` syntax, capabilities, and native loop guide.
+- [docs/cli-reference.md](./docs/cli-reference.md) — CLI commands and flags.
+- [docs/error-codes.md](./docs/error-codes.md) — `E001`–`E012` diagnostic reference.
+- [SECURITY.md](./SECURITY.md) — Vulnerability reporting and `--sandbox` threat model.
+- [CONTRIBUTING.md](./CONTRIBUTING.md) — Local development setup, guidelines, and PR checklist.
+- [CHANGELOG.md](./CHANGELOG.md) — Version history.
 - [PLAN.md](./PLAN.md) — Architecture, design trade-offs, and roadmap.
 - [PROJECT_INDEX.md](./PROJECT_INDEX.md) — File/symbol registry and verification log.
 - [llms.txt](./llms.txt) — Compact CLI and `.pys` syntax reference.

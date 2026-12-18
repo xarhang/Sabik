@@ -1,0 +1,116 @@
+# PyStrict (`.pys`) Language Guide
+
+PyStrict is a strict-typed superset of Python 3.12+ (parsed with a Python 3.14 grammar). Standard `.py` files run unchanged; `.pys` files (and `.py` files with `# pys: strict` at the top) enable strict static checking and ergonomic type syntax.
+
+---
+
+## 1. `interface` Declarations
+
+Use `interface` to define structural record shapes:
+
+```python
+interface User:
+    name: str
+    age: int
+    email: str | None = None
+```
+
+- Lowered at parse time with 0-byte offset shifting so line and column numbers in diagnostics and tracebacks remain exact.
+- Exported as PEP-649-compatible `TypedDict` definitions in generated Python (`pys emit-py`).
+- Lowered to packed C++20 structs when passed to native-compiled numeric functions (including `list[User]` contiguous struct slices).
+- `interface` is a contextual keyword only at statement start (`interface Name:`), so using `interface` as a variable name (`interface: str = "eth0"`) still works.
+
+---
+
+## 2. Inline Object Type Annotations
+
+Annotate structured dictionaries inline without boilerplate:
+
+```python
+def format_user(u: { name: str, age: int }) -> str:
+    return f"{u['name']} ({u['age']})"
+```
+
+Reserved Python keywords are supported as quoted keys:
+
+```python
+def route(msg: { "from": str, "class": str }) -> str:
+    return f"{msg['from']}:{msg['class']}"
+```
+
+---
+
+## 3. Built-in Prelude & Strict Rules
+
+In `.pys` files, common typing names are available automatically without `from typing import ...`:
+- `Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`
+- `i64_array`, `f64_array` (typed contiguous numeric arrays)
+- `par_range` (parallel integer range for pure loops)
+- `parse_json`, `schema_of`
+
+Strict checking rules:
+- All function parameters and return types must be annotated (or explicitly `Any`). Missing annotations emit `E003` with a deterministic `FixPatch`.
+- Reassigning a variable to an incompatible type emits `E002`.
+- Union narrowing is tracked for `if x is not None:` / `if x is None:` and `isinstance(x, T)` branches.
+- `async def` functions return `Awaitable[T]`, and `await expr` checks that `expr` is awaitable and unwraps `T`.
+
+---
+
+## 4. Boundary Validation & JSON Parsing
+
+Internal calls between statically verified `.pys` functions skip redundant runtime type checks. For untrusted external data (such as JSON strings or API payloads), use `parse_json[T](raw)`:
+
+```python
+interface Order:
+    id: int
+    total: float
+
+order: Order = parse_json[Order]('{"id": 42, "total": 19.5}')
+```
+
+- Validates fields and types against compile-time schema tables; invalid payloads raise a runtime validation error.
+- In `pys run --embedded` mode, `parse_json[T]` automatically routes JSON parsing through Rust's `serde_json` (`pys_native.json_loads`).
+- `schema_of[Order]()` returns the JSON Schema dictionary at runtime.
+
+---
+
+## 5. Static Capability Annotations (`@pure` / `@allow`)
+
+Annotate functions to enforce side-effect boundaries across the entire call graph at compile time (`E011`):
+
+```python
+@pure
+def compute(x: int) -> int:
+    return x * 2
+
+@allow("fs_read")
+def load_config(path: str) -> str:
+    return open(path).read()
+```
+
+If a `@pure` function transitively calls another function that reads files, accesses environment variables, opens sockets, or runs subprocesses, `pys check` reports `E011` with the call chain.
+
+---
+
+## 6. Native C++20 Loops & `par_range`
+
+Pure typed functions with numeric `for` loops over `range(...)`, `par_range(...)`, `i64_array`, `f64_array`, `memoryview`, scalar `interface`, or `list[Interface]` are compiled automatically to C++20 shared libraries and cached per region under `~/.pys/cache/`:
+
+```python
+def sum_sq(n: int) -> int:
+    total: int = 0
+    for i in range(n):
+        total = total + i * i
+    return total
+
+def par_sum_sq(n: int) -> int:
+    total: int = 0
+    for i in par_range(n):
+        total += i * i
+    return total
+```
+
+- Use `pys explain <file>` to inspect which execution tier each function receives (`NativeScalar`, `NativeBuffer`, `NativeParallel`, or `PythonFallback`) and why.
+- Use `pys inspect <file> --target cpp` to view the exact C++20 code generated.
+- Non-reductive shared mutations inside `par_range` are rejected at compile time with `E012`.
+- Without a C++ compiler (or with `PYS_NO_CXX=1`), functions fall back cleanly to CPython with identical semantics.

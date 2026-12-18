@@ -109,10 +109,16 @@ fn schema_gen_emits_provider_strict_json_schemas() {
     let openai = synthesize_module_schemas(&hir, SchemaTarget::OpenAi);
     assert_eq!(openai["target"], "openai");
     assert_eq!(openai["interfaces"]["User"]["additionalProperties"], false);
-    assert_eq!(openai["interfaces"]["User"]["properties"]["name"]["description"], "User display name");
+    assert_eq!(
+        openai["interfaces"]["User"]["properties"]["name"]["description"],
+        "User display name"
+    );
 
     let gemini = synthesize_module_schemas(&hir, SchemaTarget::Gemini);
-    assert_eq!(gemini["interfaces"]["User"]["properties"]["email"]["nullable"], true);
+    assert_eq!(
+        gemini["interfaces"]["User"]["properties"]["email"]["nullable"],
+        true
+    );
 
     let mcp = synthesize_module_schemas(&hir, SchemaTarget::Mcp);
     assert!(mcp["tools"].as_array().unwrap().len() >= 3);
@@ -138,10 +144,12 @@ fn type_directed_fuzzer_catches_zero_division_edge_case() {
 
 #[test]
 fn mcp_server_handles_initialize_check_virtual_and_sandbox_run() {
-    let init = handle_mcp_request(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"})).unwrap();
+    let init =
+        handle_mcp_request(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"})).unwrap();
     assert_eq!(init["result"]["serverInfo"]["name"], "pystrict-mcp");
 
-    let list = handle_mcp_request(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
+    let list =
+        handle_mcp_request(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
     assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 5);
 
     // Moat #4: Unified RAM `[Type + Effects + Perf Tier]` check in <5ms

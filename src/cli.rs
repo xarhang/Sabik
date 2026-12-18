@@ -157,9 +157,7 @@ pub enum Commands {
         check: bool,
     },
     /// Install Python packages cleanly into `.venv` via `uv` or `pip`
-    Add {
-        packages: Vec<String>,
-    },
+    Add { packages: Vec<String> },
     /// Build a portable standalone executable (`--target-cpu=portable|native`)
     Build {
         file: PathBuf,
@@ -222,10 +220,7 @@ pub fn run_cli() -> ExitCode {
                 }
             }
 
-            let report = CheckReport::new(
-                virtual_path.display().to_string(),
-                compiled.diagnostics,
-            );
+            let report = CheckReport::new(virtual_path.display().to_string(), compiled.diagnostics);
             if json {
                 println!("{}", report.format_json());
             } else {
@@ -380,7 +375,10 @@ pub fn run_cli() -> ExitCode {
             };
             let slice = slice_symbol_context(&file, symbol, &source, &hir);
             if json {
-                println!("{}", serde_json::to_string_pretty(&slice).unwrap_or_default());
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&slice).unwrap_or_default()
+                );
             } else {
                 println!(
                     "Context: {} (symbol={:?}, ~{}% tokens saved)",
@@ -488,7 +486,10 @@ pub fn run_cli() -> ExitCode {
                         &compiled.lowered_parse_source,
                     );
                     if regions.is_empty() {
-                        println!("// No native C++20 eligible loop regions in {}", file.display());
+                        println!(
+                            "// No native C++20 eligible loop regions in {}",
+                            file.display()
+                        );
                     } else {
                         for r in regions {
                             println!(
@@ -500,7 +501,10 @@ pub fn run_cli() -> ExitCode {
                     ExitCode::SUCCESS
                 }
                 other => {
-                    eprintln!("error: unsupported inspect target '{}' (use 'py' or 'cpp')", other);
+                    eprintln!(
+                        "error: unsupported inspect target '{}' (use 'py' or 'cpp')",
+                        other
+                    );
                     ExitCode::from(2)
                 }
             }

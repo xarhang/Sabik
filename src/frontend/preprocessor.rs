@@ -76,18 +76,21 @@ pub fn preprocess_pys(source: &str) -> PreprocessOutput {
             _ => {}
         }
 
-        if at_stmt_start && paren_depth == 0 && kind == TokenKind::Identifier {
-            if &source[start..end] == "interface" && end - start == 9 {
-                // Verify next token is an identifier and followed by ':', '[', or '('
-                if let (Some((k1, _, _)), Some((k2, _, _))) =
-                    (sig_tokens.get(i + 1), sig_tokens.get(i + 2))
+        if at_stmt_start
+            && paren_depth == 0
+            && kind == TokenKind::Identifier
+            && &source[start..end] == "interface"
+            && end - start == 9
+        {
+            // Verify next token is an identifier and followed by ':', '[', or '('
+            if let (Some((k1, _, _)), Some((k2, _, _))) =
+                (sig_tokens.get(i + 1), sig_tokens.get(i + 2))
+            {
+                if *k1 == TokenKind::Identifier
+                    && matches!(*k2, TokenKind::Colon | TokenKind::Lsqb | TokenKind::Lpar)
                 {
-                    if *k1 == TokenKind::Identifier
-                        && matches!(*k2, TokenKind::Colon | TokenKind::Lsqb | TokenKind::Lpar)
-                    {
-                        bytes[start..end].copy_from_slice(b"class    ");
-                        interface_offsets.insert(start as u32);
-                    }
+                    bytes[start..end].copy_from_slice(b"class    ");
+                    interface_offsets.insert(start as u32);
                 }
             }
         }
@@ -95,8 +98,7 @@ pub fn preprocess_pys(source: &str) -> PreprocessOutput {
         at_stmt_start = false;
     }
 
-    let lowered_source =
-        String::from_utf8(bytes).unwrap_or_else(|_| source.to_string());
+    let lowered_source = String::from_utf8(bytes).unwrap_or_else(|_| source.to_string());
     PreprocessOutput {
         lowered_source,
         interface_offsets,
@@ -109,10 +111,13 @@ mod tests {
 
     #[test]
     fn rewrites_interface_with_zero_shift_and_preserves_variable() {
-        let src = "interface = \"eth0\"\ninterface User:\n    name: str\n    email: str | None = None\n";
+        let src =
+            "interface = \"eth0\"\ninterface User:\n    name: str\n    email: str | None = None\n";
         let out = preprocess_pys(src);
         assert_eq!(out.lowered_source.len(), src.len());
-        assert!(out.lowered_source.starts_with("interface = \"eth0\"\nclass     User:"));
+        assert!(out
+            .lowered_source
+            .starts_with("interface = \"eth0\"\nclass     User:"));
         assert_eq!(out.interface_offsets.len(), 1);
     }
 

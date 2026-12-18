@@ -94,7 +94,10 @@ pub fn generate_cpp_regions(
     }
 
     for rinfo in &analysis.functions {
-        if !matches!(rinfo.tier, ExecTier::NativeScalar | ExecTier::NativeSimdNogil) {
+        if !matches!(
+            rinfo.tier,
+            ExecTier::NativeScalar | ExecTier::NativeSimdNogil
+        ) {
             continue;
         }
         let Some(hf) = hir.get_function(&rinfo.name) else {
@@ -214,7 +217,9 @@ pub fn generate_cpp_regions(
                 let mut hc_params: Vec<String> = hparams
                     .iter()
                     .map(|p| match &p.ty {
-                        NativeType::Struct(_) => format!("const {}* {}", c_type_name(&p.ty), p.name),
+                        NativeType::Struct(_) => {
+                            format!("const {}* {}", c_type_name(&p.ty), p.name)
+                        }
                         _ => format!("{} {}", c_type_name(&p.ty), p.name),
                     })
                     .collect();
@@ -617,9 +622,7 @@ impl<'a> FnCppEmitter<'a> {
                         out.push_str(&format!(
                             "{pad}                PysTrapInfo* _local_trap = &_traps[_t];\n"
                         ));
-                        out.push_str(&format!(
-                            "{pad}                int64_t {red_var} = 0;\n"
-                        ));
+                        out.push_str(&format!("{pad}                int64_t {red_var} = 0;\n"));
                         out.push_str(&format!(
                             "{pad}                for (int64_t {vname} = _c0; {vname} < _c1; ++{vname}) {{\n{par_body}{pad}                }}\n"
                         ));
@@ -628,7 +631,9 @@ impl<'a> FnCppEmitter<'a> {
                         ));
                         out.push_str(&format!("{pad}            }});\n"));
                         out.push_str(&format!("{pad}        }}\n"));
-                        out.push_str(&format!("{pad}        for (auto& _w : _workers) _w.join();\n"));
+                        out.push_str(&format!(
+                            "{pad}        for (auto& _w : _workers) _w.join();\n"
+                        ));
                         out.push_str(&format!(
                             "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n{pad}            if (_traps[_t].status != PYS_OK) {{ *_pys_trap = _traps[_t]; {} }}\n{pad}            {red_var} = pys_add_i64({red_var}, _partials[_t], _pys_trap, {line}, {col});\n{pad}            if (_pys_trap->status != PYS_OK) {}\n{pad}        }}\n",
                             self.trap_ret(),
@@ -655,7 +660,9 @@ impl<'a> FnCppEmitter<'a> {
                         ));
                         out.push_str(&format!("{pad}            }});\n"));
                         out.push_str(&format!("{pad}        }}\n"));
-                        out.push_str(&format!("{pad}        for (auto& _w : _workers) _w.join();\n"));
+                        out.push_str(&format!(
+                            "{pad}        for (auto& _w : _workers) _w.join();\n"
+                        ));
                         out.push_str(&format!(
                             "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{ if (_traps[_t].status != PYS_OK) {{ *_pys_trap = _traps[_t]; {} }} }}\n",
                             self.trap_ret()
@@ -854,7 +861,9 @@ impl<'a> FnCppEmitter<'a> {
                     "round" if c.arguments.args.len() == 1 => {
                         let (ac, _) = self.emit_expr(&c.arguments.args[0])?;
                         Some((
-                            format!("pys_round_f64(static_cast<double>({ac}), {tv}, {line}, {col})"),
+                            format!(
+                                "pys_round_f64(static_cast<double>({ac}), {tv}, {line}, {col})"
+                            ),
                             NativeType::I64,
                         ))
                     }

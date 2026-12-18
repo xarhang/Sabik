@@ -83,11 +83,20 @@ fn emit_typed_dict_def(shape: &ObjectShape) -> String {
             .iter()
             .map(|f| format!("{:?}: {}", f.name, f.ty.canonical_python_annotation()))
             .collect();
-        format!("{} = TypedDict({:?}, {{{}}}, total=False)\n", shape.name, shape.name, items.join(", "))
+        format!(
+            "{} = TypedDict({:?}, {{{}}}, total=False)\n",
+            shape.name,
+            shape.name,
+            items.join(", ")
+        )
     } else {
         let mut s = format!("class {}(TypedDict, total=False):\n", shape.name);
         for f in &shape.fields {
-            s.push_str(&format!("    {}: {}\n", f.name, f.ty.canonical_python_annotation()));
+            s.push_str(&format!(
+                "    {}: {}\n",
+                f.name,
+                f.ty.canonical_python_annotation()
+            ));
         }
         s
     }
@@ -195,7 +204,11 @@ pub fn emit_runtime_python(
 
     header.push_str("_PYS_JSON_SCHEMAS = {\n");
     for (name, shape) in &hir.interfaces {
-        header.push_str(&format!("    {:?}: {},\n", name, emit_json_schema_literal(shape)));
+        header.push_str(&format!(
+            "    {:?}: {},\n",
+            name,
+            emit_json_schema_literal(shape)
+        ));
     }
     header.push_str("}\n");
 

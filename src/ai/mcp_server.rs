@@ -102,7 +102,10 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
         "tools/call" => {
             let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
             let tool_name = params.get("name").and_then(|n| n.as_str()).unwrap_or("");
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             let payload = dispatch_mcp_tool(tool_name, &args);
             Some(json!({
                 "jsonrpc": "2.0",
@@ -196,11 +199,8 @@ fn dispatch_mcp_tool(tool: &str, args: &Value) -> Value {
             } else {
                 "pys"
             };
-            let tmp = std::env::temp_dir().join(format!(
-                "pys_mcp_sbx_{}.{}",
-                std::process::id(),
-                ext
-            ));
+            let tmp =
+                std::env::temp_dir().join(format!("pys_mcp_sbx_{}.{}", std::process::id(), ext));
             if let Err(e) = std::fs::write(&tmp, source) {
                 return json!({"error": e.to_string()});
             }
@@ -235,7 +235,11 @@ pub fn run_mcp_stdio_server() -> io::Result<()> {
         }
         if let Ok(req) = serde_json::from_str::<Value>(trimmed) {
             if let Some(resp) = handle_mcp_request(&req) {
-                writeln!(stdout, "{}", serde_json::to_string(&resp).unwrap_or_default())?;
+                writeln!(
+                    stdout,
+                    "{}",
+                    serde_json::to_string(&resp).unwrap_or_default()
+                )?;
                 stdout.flush()?;
             }
         }

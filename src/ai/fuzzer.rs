@@ -149,7 +149,9 @@ pub fn run_type_directed_fuzzer(file: &Path) -> Result<FuzzReport> {
         }
     }
 
-    script.push_str("print('__PYS_FUZZ__' + _fjson.dumps({'cases': _fuzz_cases, 'failures': _fuzz_fails}))\n");
+    script.push_str(
+        "print('__PYS_FUZZ__' + _fjson.dumps({'cases': _fuzz_cases, 'failures': _fuzz_fails}))\n",
+    );
 
     let (project_root, _) = discover_project(file);
     let python_bin = resolve_python_interpreter(&project_root);

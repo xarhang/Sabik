@@ -1,15 +1,15 @@
 use crate::diagnostics::{Diagnostic, ErrorCode, FixPatch};
 use crate::frontend::stubs::StubLoader;
-use crate::frontend::types::{FieldSig, FunctionSig, ObjectShape, ParamSig, PysType, TypeEnv, VarBinding};
+use crate::frontend::types::{
+    FieldSig, FunctionSig, ObjectShape, ParamSig, PysType, TypeEnv, VarBinding,
+};
 use crate::ir::hir::{
     CallTrust, HirCallSite, HirFunction, HirImport, HirModule, InlineShapeSpan, InterfaceSpan,
     ModuleHashes,
 };
 use crate::project::cache_db::{compute_transitive_key, sha256_hex};
 use crate::source_map::SourceMap;
-use ruff_python_ast::{
-    self as ast, CmpOp, Expr, ModModule, Operator, Stmt, UnaryOp,
-};
+use ruff_python_ast::{self as ast, CmpOp, Expr, ModModule, Operator, Stmt, UnaryOp};
 use ruff_text_size::Ranged;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -169,7 +169,9 @@ impl<'a> TypeChecker<'a> {
     }
 
     fn register_import(&mut self, imp: &ast::StmtImport) {
-        let pos = self.sm.byte_to_pos(self.source, usize::from(imp.range().start()));
+        let pos = self
+            .sm
+            .byte_to_pos(self.source, usize::from(imp.range().start()));
         for alias in &imp.names {
             let mod_name = alias.name.to_string();
             let bind_name = alias
@@ -198,7 +200,9 @@ impl<'a> TypeChecker<'a> {
     }
 
     fn register_import_from(&mut self, imp: &ast::StmtImportFrom) {
-        let pos = self.sm.byte_to_pos(self.source, usize::from(imp.range().start()));
+        let pos = self
+            .sm
+            .byte_to_pos(self.source, usize::from(imp.range().start()));
         let mod_name = imp
             .module
             .as_ref()
@@ -689,16 +693,26 @@ impl<'a> TypeChecker<'a> {
             Stmt::Assign(a) => {
                 let val_ty = self.infer_expr(&a.value, None);
                 for target in &a.targets {
-                    self.bind_assign_target(target, &val_ty, is_top_level, usize::from(a.value.range().start()));
+                    self.bind_assign_target(
+                        target,
+                        &val_ty,
+                        is_top_level,
+                        usize::from(a.value.range().start()),
+                    );
                 }
             }
             Stmt::AugAssign(aa) => {
                 let rhs_ty = self.infer_expr(&aa.value, None);
                 let lhs_ty = self.infer_expr(&aa.target, None);
                 if self.strict_mode {
-                    let res = self.check_binop(&lhs_ty, aa.op, &rhs_ty, usize::from(aa.range().start()));
-                    if !res.is_assignable_to(&lhs_ty) && !matches!(lhs_ty, PysType::Any | PysType::Unknown) {
-                        let pos = self.sm.byte_to_pos(self.source, usize::from(aa.range().start()));
+                    let res =
+                        self.check_binop(&lhs_ty, aa.op, &rhs_ty, usize::from(aa.range().start()));
+                    if !res.is_assignable_to(&lhs_ty)
+                        && !matches!(lhs_ty, PysType::Any | PysType::Unknown)
+                    {
+                        let pos = self
+                            .sm
+                            .byte_to_pos(self.source, usize::from(aa.range().start()));
                         self.diags.push(Diagnostic::error(
                             pos.line,
                             pos.column,
@@ -722,12 +736,14 @@ impl<'a> TypeChecker<'a> {
             Stmt::If(if_stmt) => {
                 self.infer_expr(&if_stmt.test, None);
                 // Detect `if x is not None:` or `if isinstance(x, T):` narrowing
-                let narrowed_pos = self
-                    .extract_is_not_none_var(&if_stmt.test)
-                    .or_else(|| self.extract_isinstance_narrow(&if_stmt.test).map(|(v, t, _)| (v, t)));
-                let narrowed_neg = self
-                    .extract_is_none_var(&if_stmt.test)
-                    .or_else(|| self.extract_isinstance_narrow(&if_stmt.test).map(|(v, _, rem)| (v, rem)));
+                let narrowed_pos = self.extract_is_not_none_var(&if_stmt.test).or_else(|| {
+                    self.extract_isinstance_narrow(&if_stmt.test)
+                        .map(|(v, t, _)| (v, t))
+                });
+                let narrowed_neg = self.extract_is_none_var(&if_stmt.test).or_else(|| {
+                    self.extract_isinstance_narrow(&if_stmt.test)
+                        .map(|(v, _, rem)| (v, rem))
+                });
 
                 self.env.push_scope();
                 if let Some((var, narrowed_ty)) = &narrowed_pos {
@@ -983,7 +999,10 @@ impl<'a> TypeChecker<'a> {
                 pos.column,
                 ErrorCode::E001,
                 format!("Type mismatch: expected '{}', got '{}'", expected, val_ty),
-                Some(format!("Convert value to '{}' or update type annotation to '{}'", expected, val_ty)),
+                Some(format!(
+                    "Convert value to '{}' or update type annotation to '{}'",
+                    expected, val_ty
+                )),
             ));
         }
     }
@@ -1022,7 +1041,10 @@ impl<'a> TypeChecker<'a> {
                                 "Field '{}' of '{}' expects '{}', got '{}'",
                                 field.name, exp_shape.name, field.ty, v_ty
                             ),
-                            Some(format!("Provide a '{}' value for key '{}'", field.ty, field.name)),
+                            Some(format!(
+                                "Provide a '{}' value for key '{}'",
+                                field.ty, field.name
+                            )),
                         ));
                     }
                 }
@@ -1036,7 +1058,10 @@ impl<'a> TypeChecker<'a> {
                                 "Missing required field '{}' (type '{}') for '{}'",
                                 field.name, field.ty, exp_shape.name
                             ),
-                            Some(format!("Add \"{}\": <{}> to the object literal", field.name, field.ty)),
+                            Some(format!(
+                                "Add \"{}\": <{}> to the object literal",
+                                field.name, field.ty
+                            )),
                         ));
                     }
                 }
@@ -1206,19 +1231,17 @@ impl<'a> TypeChecker<'a> {
                                 field.ty.clone()
                             } else {
                                 if self.strict_mode {
-                                    let pos = self
-                                        .sm
-                                        .byte_to_pos(self.source, usize::from(s.slice.range().start()));
+                                    let pos = self.sm.byte_to_pos(
+                                        self.source,
+                                        usize::from(s.slice.range().start()),
+                                    );
                                     let avail: Vec<&str> =
                                         shape.fields.iter().map(|f| f.name.as_str()).collect();
                                     self.diags.push(Diagnostic::error(
                                         pos.line,
                                         pos.column,
                                         ErrorCode::E007,
-                                        format!(
-                                            "Key '{}' does not exist on '{}'",
-                                            key, shape.name
-                                        ),
+                                        format!("Key '{}' does not exist on '{}'", key, shape.name),
                                         Some(format!("Available keys: {}", avail.join(", "))),
                                     ));
                                 }
@@ -1234,7 +1257,10 @@ impl<'a> TypeChecker<'a> {
                                     pos.line,
                                     pos.column,
                                     ErrorCode::E007,
-                                    format!("Expected 'str' key for '{}', got '{}'", shape.name, slice_ty),
+                                    format!(
+                                        "Expected 'str' key for '{}', got '{}'",
+                                        shape.name, slice_ty
+                                    ),
                                     None,
                                 ));
                             }
@@ -1274,7 +1300,10 @@ impl<'a> TypeChecker<'a> {
                                 pos.column,
                                 ErrorCode::E001,
                                 format!("Cannot await non-awaitable type '{}'", other),
-                                Some("Only await coroutines/async functions returning Awaitable[T]".to_string()),
+                                Some(
+                                    "Only await coroutines/async functions returning Awaitable[T]"
+                                        .to_string(),
+                                ),
                             ));
                         }
                         PysType::Any
@@ -1474,9 +1503,10 @@ impl<'a> TypeChecker<'a> {
                         if self.strict_mode {
                             if let Some(exp_ty) = exp {
                                 if !vt.is_assignable_to(&exp_ty) {
-                                    let pos = self
-                                        .sm
-                                        .byte_to_pos(self.source, usize::from(kw.value.range().start()));
+                                    let pos = self.sm.byte_to_pos(
+                                        self.source,
+                                        usize::from(kw.value.range().start()),
+                                    );
                                     self.diags.push(Diagnostic::error(
                                         pos.line,
                                         pos.column,
@@ -1496,7 +1526,10 @@ impl<'a> TypeChecker<'a> {
                                     pos.line,
                                     pos.column,
                                     ErrorCode::E004,
-                                    format!("Unknown field '{}' for interface '{}'", kname, shape.name),
+                                    format!(
+                                        "Unknown field '{}' for interface '{}'",
+                                        kname, shape.name
+                                    ),
                                     None,
                                 ));
                             }
@@ -1515,19 +1548,21 @@ impl<'a> TypeChecker<'a> {
                 let max_count = sig.params.len();
                 let total_passed = c.arguments.args.len() + c.arguments.keywords.len();
 
-                if self.strict_mode && !sig.is_variadic && !sig.has_kwargs {
-                    if total_passed < required_count || total_passed > max_count {
-                        self.diags.push(Diagnostic::error(
-                            call_pos.line,
-                            call_pos.column,
-                            ErrorCode::E006,
-                            format!(
-                                "Function '{}' expects {} to {} argument(s), got {}",
-                                name, required_count, max_count, total_passed
-                            ),
-                            None,
-                        ));
-                    }
+                if self.strict_mode
+                    && !sig.is_variadic
+                    && !sig.has_kwargs
+                    && (total_passed < required_count || total_passed > max_count)
+                {
+                    self.diags.push(Diagnostic::error(
+                        call_pos.line,
+                        call_pos.column,
+                        ErrorCode::E006,
+                        format!(
+                            "Function '{}' expects {} to {} argument(s), got {}",
+                            name, required_count, max_count, total_passed
+                        ),
+                        None,
+                    ));
                 }
 
                 let mut any_untrusted_arg = false;
@@ -1550,7 +1585,10 @@ impl<'a> TypeChecker<'a> {
                 }
                 for kw in &c.arguments.keywords {
                     let exp = kw.arg.as_ref().and_then(|k| {
-                        sig.params.iter().find(|p| p.name == k.as_str()).map(|p| &p.ty)
+                        sig.params
+                            .iter()
+                            .find(|p| p.name == k.as_str())
+                            .map(|p| &p.ty)
                     });
                     let at = self.infer_expr(&kw.value, exp);
                     if matches!(at, PysType::Any | PysType::Unknown) {
@@ -1603,7 +1641,13 @@ impl<'a> TypeChecker<'a> {
         }
     }
 
-    fn check_binop(&mut self, lt: &PysType, op: Operator, rt: &PysType, byte_offset: usize) -> PysType {
+    fn check_binop(
+        &mut self,
+        lt: &PysType,
+        op: Operator,
+        rt: &PysType,
+        byte_offset: usize,
+    ) -> PysType {
         if matches!(lt, PysType::Any | PysType::Unknown)
             || matches!(rt, PysType::Any | PysType::Unknown)
         {
@@ -1629,7 +1673,10 @@ impl<'a> TypeChecker<'a> {
                             pos.column,
                             ErrorCode::E001,
                             format!("Unsupported operand types for '+': '{}' and '{}'", lt, rt),
-                            Some("Convert operands to compatible types (e.g. str(...) or int(...))".to_string()),
+                            Some(
+                                "Convert operands to compatible types (e.g. str(...) or int(...))"
+                                    .to_string(),
+                            ),
                         ));
                     }
                     PysType::Any
@@ -1686,8 +1733,14 @@ impl<'a> TypeChecker<'a> {
                     PysType::Float
                 }
             }
-            Operator::LShift | Operator::RShift | Operator::BitAnd | Operator::BitOr | Operator::BitXor => {
-                if matches!(lt, PysType::Int | PysType::Bool) && matches!(rt, PysType::Int | PysType::Bool) {
+            Operator::LShift
+            | Operator::RShift
+            | Operator::BitAnd
+            | Operator::BitOr
+            | Operator::BitXor => {
+                if matches!(lt, PysType::Int | PysType::Bool)
+                    && matches!(rt, PysType::Int | PysType::Bool)
+                {
                     PysType::Int
                 } else {
                     if self.strict_mode {
@@ -1696,7 +1749,10 @@ impl<'a> TypeChecker<'a> {
                             pos.line,
                             pos.column,
                             ErrorCode::E001,
-                            format!("Bitwise operation requires 'int', got '{}' and '{}'", lt, rt),
+                            format!(
+                                "Bitwise operation requires 'int', got '{}' and '{}'",
+                                lt, rt
+                            ),
                             None,
                         ));
                     }
@@ -1724,8 +1780,6 @@ impl<'a> TypeChecker<'a> {
                 other => {
                     if let Some(shape) = self.env.interfaces.get(other) {
                         PysType::Object(shape.clone())
-                    } else if self.env.classes.contains_key(other) {
-                        PysType::Class(other.to_string())
                     } else {
                         PysType::Class(other.to_string())
                     }
@@ -1740,7 +1794,9 @@ impl<'a> TypeChecker<'a> {
             Expr::Subscript(s) => {
                 if let Expr::Name(base) = s.value.as_ref() {
                     match base.id.as_str() {
-                        "list" | "List" => PysType::List(Box::new(self.resolve_type_expr(&s.slice))),
+                        "list" | "List" => {
+                            PysType::List(Box::new(self.resolve_type_expr(&s.slice)))
+                        }
                         "set" | "Set" => PysType::Set(Box::new(self.resolve_type_expr(&s.slice))),
                         "Optional" => PysType::optional(self.resolve_type_expr(&s.slice)),
                         "Final" => self.resolve_type_expr(&s.slice),
@@ -1824,7 +1880,9 @@ impl<'a> TypeChecker<'a> {
                     is_inline: true,
                     fields,
                 };
-                self.env.interfaces.insert(shape_name.clone(), shape.clone());
+                self.env
+                    .interfaces
+                    .insert(shape_name.clone(), shape.clone());
                 self.inline_shape_spans.push(InlineShapeSpan {
                     start_byte: usize::from(d.range().start()),
                     end_byte: usize::from(d.range().end()),
@@ -1873,11 +1931,7 @@ impl<'a> TypeChecker<'a> {
                     let existing = self.env.lookup(var.id.as_str())?.ty.clone();
                     let target_ty = match &c.arguments.args[1] {
                         Expr::Tuple(t) => {
-                            let ts = t
-                                .elts
-                                .iter()
-                                .map(|e| self.resolve_type_expr(e))
-                                .collect();
+                            let ts = t.elts.iter().map(|e| self.resolve_type_expr(e)).collect();
                             PysType::union(ts)
                         }
                         other => self.resolve_type_expr(other),

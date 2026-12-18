@@ -128,11 +128,8 @@ impl PysType {
     pub fn subtract(&self, removed: &PysType) -> PysType {
         match self {
             PysType::Union(items) => {
-                let remaining: Vec<PysType> = items
-                    .iter()
-                    .filter(|t| *t != removed)
-                    .cloned()
-                    .collect();
+                let remaining: Vec<PysType> =
+                    items.iter().filter(|t| *t != removed).cloned().collect();
                 if remaining.is_empty() {
                     self.clone()
                 } else {
@@ -243,17 +240,13 @@ impl PysType {
                 v.canonical_python_annotation()
             ),
             PysType::Tuple(ts) => {
-                let inner: Vec<String> = ts
-                    .iter()
-                    .map(|t| t.canonical_python_annotation())
-                    .collect();
+                let inner: Vec<String> =
+                    ts.iter().map(|t| t.canonical_python_annotation()).collect();
                 format!("tuple[{}]", inner.join(", "))
             }
             PysType::Union(ts) => {
-                let inner: Vec<String> = ts
-                    .iter()
-                    .map(|t| t.canonical_python_annotation())
-                    .collect();
+                let inner: Vec<String> =
+                    ts.iter().map(|t| t.canonical_python_annotation()).collect();
                 inner.join(" | ")
             }
             PysType::Callable { params, ret } => {
@@ -261,7 +254,11 @@ impl PysType {
                     .iter()
                     .map(|p| p.canonical_python_annotation())
                     .collect();
-                format!("Callable[[{}], {}]", ps.join(", "), ret.canonical_python_annotation())
+                format!(
+                    "Callable[[{}], {}]",
+                    ps.join(", "),
+                    ret.canonical_python_annotation()
+                )
             }
             PysType::Awaitable(inner) => {
                 format!("Awaitable[{}]", inner.canonical_python_annotation())
@@ -313,18 +310,92 @@ impl TypeEnv {
         let mut root = HashMap::new();
         // Auto-prelude builtins & typing constructs
         for builtin_fn in [
-            "print", "len", "range", "par_range", "enumerate", "zip", "min", "max", "sum",
-            "abs", "round", "int", "float", "str", "bool", "bytes", "list", "dict", "set",
-            "tuple", "isinstance", "type", "sorted", "reversed", "any", "all", "map", "filter",
-            "open", "input", "repr", "id", "hash", "ord", "chr", "hex", "bin", "oct", "pow",
-            "divmod", "hasattr", "getattr", "setattr", "callable", "iter", "next", "super",
-            "globals", "locals", "vars", "dir", "format", "eval", "exec",
-            "ValueError", "TypeError", "KeyError", "IndexError", "RuntimeError", "Exception",
-            "ZeroDivisionError", "PermissionError", "FileNotFoundError", "AssertionError",
-            "StopIteration", "AttributeError", "NotImplementedError",
-            "Any", "Optional", "Union", "Callable", "Final", "TypedDict", "dataclass",
-            "i64_array", "f64_array", "parse_json", "schema_of", "pure", "allow", "fast_math",
-            "__name__", "__file__", "True", "False", "None",
+            "print",
+            "len",
+            "range",
+            "par_range",
+            "enumerate",
+            "zip",
+            "min",
+            "max",
+            "sum",
+            "abs",
+            "round",
+            "int",
+            "float",
+            "str",
+            "bool",
+            "bytes",
+            "list",
+            "dict",
+            "set",
+            "tuple",
+            "isinstance",
+            "type",
+            "sorted",
+            "reversed",
+            "any",
+            "all",
+            "map",
+            "filter",
+            "open",
+            "input",
+            "repr",
+            "id",
+            "hash",
+            "ord",
+            "chr",
+            "hex",
+            "bin",
+            "oct",
+            "pow",
+            "divmod",
+            "hasattr",
+            "getattr",
+            "setattr",
+            "callable",
+            "iter",
+            "next",
+            "super",
+            "globals",
+            "locals",
+            "vars",
+            "dir",
+            "format",
+            "eval",
+            "exec",
+            "ValueError",
+            "TypeError",
+            "KeyError",
+            "IndexError",
+            "RuntimeError",
+            "Exception",
+            "ZeroDivisionError",
+            "PermissionError",
+            "FileNotFoundError",
+            "AssertionError",
+            "StopIteration",
+            "AttributeError",
+            "NotImplementedError",
+            "Any",
+            "Optional",
+            "Union",
+            "Callable",
+            "Final",
+            "TypedDict",
+            "dataclass",
+            "i64_array",
+            "f64_array",
+            "parse_json",
+            "schema_of",
+            "pure",
+            "allow",
+            "fast_math",
+            "__name__",
+            "__file__",
+            "True",
+            "False",
+            "None",
         ] {
             root.insert(
                 builtin_fn.to_string(),

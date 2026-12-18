@@ -420,7 +420,11 @@ fn classify_call(
             let mut is_write = false;
             if let Some(Expr::StringLiteral(sl)) = call.arguments.args.get(1) {
                 let mode = sl.value.to_str();
-                if mode.contains('w') || mode.contains('a') || mode.contains('x') || mode.contains('+') {
+                if mode.contains('w')
+                    || mode.contains('a')
+                    || mode.contains('x')
+                    || mode.contains('+')
+                {
                     is_write = true;
                 }
             }
@@ -428,7 +432,11 @@ fn classify_call(
                 if kw.arg.as_deref() == Some("mode") {
                     if let Expr::StringLiteral(sl) = &kw.value {
                         let mode = sl.value.to_str();
-                        if mode.contains('w') || mode.contains('a') || mode.contains('x') || mode.contains('+') {
+                        if mode.contains('w')
+                            || mode.contains('a')
+                            || mode.contains('x')
+                            || mode.contains('+')
+                        {
                             is_write = true;
                         }
                     }
@@ -440,9 +448,7 @@ fn classify_call(
                 EffectKind::FsRead
             };
             out.insert(kind);
-            origins
-                .entry(kind)
-                .or_insert_with(|| "open()".to_string());
+            origins.entry(kind).or_insert_with(|| "open()".to_string());
         }
         "os.getenv" | "os.environ.get" | "os.environ.setdefault" => {
             out.insert(EffectKind::Env);

@@ -97,8 +97,7 @@ pub fn analyze_hir_regions(
                 PysType::Object(shape) if shape.is_all_native_scalars() => {
                     uses_buffer_or_struct = true;
                 }
-                PysType::List(inner)
-                    if matches!(inner.as_ref(), PysType::Object(sh) if sh.is_all_native_scalars()) =>
+                PysType::List(inner) if matches!(inner.as_ref(), PysType::Object(sh) if sh.is_all_native_scalars()) =>
                 {
                     uses_buffer_or_struct = true;
                 }
@@ -126,8 +125,8 @@ pub fn analyze_hir_regions(
         ) || matches!(&hf.sig.return_type, PysType::Object(s) if s.is_all_native_scalars());
 
         // Per-subgraph independent hash so editing `main()` never recompiles untouched kernels
-        let body_slice = &original_source[hf.start_byte.min(original_source.len())
-            ..hf.end_byte.min(original_source.len())];
+        let body_slice = &original_source
+            [hf.start_byte.min(original_source.len())..hf.end_byte.min(original_source.len())];
         let region_sha256 = sha256_hex(body_slice.as_bytes())[..16].to_string();
 
         let (tier, fallback) = if !is_pure {
@@ -153,8 +152,12 @@ pub fn analyze_hir_regions(
                 ExecTier::PythonFallback,
                 Some(FallbackReason {
                     line: hf.start_line,
-                    reason: format!("Return type '{}' is not native-unboxable", hf.sig.return_type),
-                    hint: "Return int/float/bool/None or a scalar interface for C++20 lowering.".to_string(),
+                    reason: format!(
+                        "Return type '{}' is not native-unboxable",
+                        hf.sig.return_type
+                    ),
+                    hint: "Return int/float/bool/None or a scalar interface for C++20 lowering."
+                        .to_string(),
                 }),
             )
         } else if !hf.has_loop {
@@ -192,7 +195,9 @@ fn verify_par_range_in_stmts(
     for stmt in stmts {
         if let Stmt::For(f) = stmt {
             let is_par = match f.iter.as_ref() {
-                Expr::Call(c) => matches!(c.func.as_ref(), Expr::Name(n) if n.id.as_str() == "par_range"),
+                Expr::Call(c) => {
+                    matches!(c.func.as_ref(), Expr::Name(n) if n.id.as_str() == "par_range")
+                }
                 _ => false,
             };
             if is_par {
@@ -216,7 +221,15 @@ fn verify_par_range_in_stmts(
                     diags,
                 );
             } else {
-                verify_par_range_in_stmts(&f.body, fn_name, is_fast_math, params, source, sm, diags);
+                verify_par_range_in_stmts(
+                    &f.body,
+                    fn_name,
+                    is_fast_math,
+                    params,
+                    source,
+                    sm,
+                    diags,
+                );
             }
         }
     }
@@ -306,7 +319,10 @@ fn check_par_body(
                 // Disallow mutating list methods like `.append(...)` on shared containers inside par_range
                 if let Expr::Call(c) = e.value.as_ref() {
                     if let Expr::Attribute(attr) = c.func.as_ref() {
-                        if matches!(attr.attr.as_str(), "append" | "extend" | "pop" | "clear" | "insert") {
+                        if matches!(
+                            attr.attr.as_str(),
+                            "append" | "extend" | "pop" | "clear" | "insert"
+                        ) {
                             let pos = sm.byte_to_pos(source, usize::from(c.range().start()));
                             diags.push(Diagnostic::error(
                                 pos.line,

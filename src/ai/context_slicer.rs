@@ -42,7 +42,8 @@ pub fn slice_symbol_context(
 
     if let Some(sym_name) = symbol {
         if let Some(hf) = hir.get_function(sym_name) {
-            let body_slice = &source[hf.start_byte.min(source.len())..hf.end_byte.min(source.len())];
+            let body_slice =
+                &source[hf.start_byte.min(source.len())..hf.end_byte.min(source.len())];
 
             // Collect compact signatures ONLY of interfaces and functions referenced by `sym_name`
             for (iname, shape) in &hir.interfaces {
@@ -199,5 +200,10 @@ fn format_fn_sig(hf: &crate::ir::hir::HirFunction) -> String {
         .iter()
         .map(|p| format!("{}: {}", p.name, p.ty))
         .collect();
-    format!("def {}({}) -> {}", hf.name, params.join(", "), hf.sig.return_type)
+    format!(
+        "def {}({}) -> {}",
+        hf.name,
+        params.join(", "),
+        hf.sig.return_type
+    )
 }

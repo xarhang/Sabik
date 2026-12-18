@@ -117,7 +117,7 @@ pub fn execute_embedded(file: &Path, force_strict: bool) -> Result<ExecOutput> {
                 insertions.push((idx, bind_stmt.clone()));
             }
         }
-        insertions.sort_by(|a, b| b.0.cmp(&a.0));
+        insertions.sort_by_key(|a| std::cmp::Reverse(a.0));
         for (idx, stmt) in insertions {
             lines.insert(idx, stmt);
         }
@@ -158,7 +158,8 @@ pub fn execute_embedded(file: &Path, force_strict: bool) -> Result<ExecOutput> {
         globals.set_item("__name__", "__main__")?;
         globals.set_item("__file__", file.display().to_string())?;
 
-        let code_cstr = CString::new(final_py.as_str()).unwrap_or_else(|_| CString::new("").unwrap());
+        let code_cstr =
+            CString::new(final_py.as_str()).unwrap_or_else(|_| CString::new("").unwrap());
         let run_res = py.run(&code_cstr, Some(&globals), Some(&globals));
 
         let stdout: String = out_buf.call_method0("getvalue")?.extract()?;

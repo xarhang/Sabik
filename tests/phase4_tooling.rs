@@ -19,7 +19,12 @@ fn fmt_formats_and_preserves_pys_constructs() {
 fn build_standalone_produces_executable_portable_artifact() {
     let out_bin = std::env::temp_dir().join(format!("pys_built_app_{}", std::process::id()));
     let _ = std::fs::remove_file(&out_bin);
-    let built = build_standalone(Path::new("examples/valid.pys"), &out_bin, TargetCpu::Portable).unwrap();
+    let built = build_standalone(
+        Path::new("examples/valid.pys"),
+        &out_bin,
+        TargetCpu::Portable,
+    )
+    .unwrap();
     assert!(built.is_file());
 
     // Verify true portability: NO hardcoded build-machine cache paths in built executable!
@@ -89,7 +94,9 @@ fn lsp_server_publishes_diagnostics_and_hover_tier_info() {
         &mut state,
     );
     assert_eq!(hover.len(), 1);
-    let md = hover[0]["result"]["contents"]["value"].as_str().unwrap_or("");
+    let md = hover[0]["result"]["contents"]["value"]
+        .as_str()
+        .unwrap_or("");
     assert!(md.contains("def f"), "hover output: {}", md);
 }
 
@@ -143,7 +150,11 @@ fn lsp_incremental_sig_cache_rechecks_dependents_only_on_signature_change() {
         }),
         &mut state,
     );
-    assert_eq!(body_edit.len(), 1, "Body-only edit should NOT re-publish dependent");
+    assert_eq!(
+        body_edit.len(),
+        1,
+        "Body-only edit should NOT re-publish dependent"
+    );
 
     // 2. Signature edit in `lsp_math_lib.pys` (`-> int` -> `-> str`): `sig_sha256` CHANGED -> publishes BOTH lib and app!
     let sig_edit = handle_lsp_message(
@@ -157,6 +168,10 @@ fn lsp_incremental_sig_cache_rechecks_dependents_only_on_signature_change() {
         }),
         &mut state,
     );
-    assert_eq!(sig_edit.len(), 2, "Signature edit MUST re-publish dependent open document");
+    assert_eq!(
+        sig_edit.len(),
+        2,
+        "Signature edit MUST re-publish dependent open document"
+    );
     assert!(sig_edit.iter().any(|m| m["params"]["uri"] == app_uri));
 }

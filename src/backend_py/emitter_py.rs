@@ -26,7 +26,11 @@ pub fn emit_distributable_py_and_pyi(
             pyi.push_str("    ...\n");
         } else {
             for f in &shape.fields {
-                pyi.push_str(&format!("    {}: {}\n", f.name, f.ty.canonical_python_annotation()));
+                pyi.push_str(&format!(
+                    "    {}: {}\n",
+                    f.name,
+                    f.ty.canonical_python_annotation()
+                ));
             }
         }
         pyi.push('\n');

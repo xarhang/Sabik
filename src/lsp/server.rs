@@ -286,7 +286,12 @@ pub fn run_lsp_stdio_server() -> io::Result<()> {
             }
             for outgoing in handle_lsp_message(&msg, &mut state) {
                 let payload = serde_json::to_string(&outgoing).unwrap_or_default();
-                write!(stdout, "Content-Length: {}\r\n\r\n{}", payload.len(), payload)?;
+                write!(
+                    stdout,
+                    "Content-Length: {}\r\n\r\n{}",
+                    payload.len(),
+                    payload
+                )?;
                 stdout.flush()?;
             }
         }

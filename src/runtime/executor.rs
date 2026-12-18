@@ -126,7 +126,7 @@ pub fn execute_file(file: &Path, args: &[String], force_strict: bool) -> Result<
                     insertions.push((insert_idx, bind_stmt.clone()));
                 }
             }
-            insertions.sort_by(|a, b| b.0.cmp(&a.0));
+            insertions.sort_by_key(|a| std::cmp::Reverse(a.0));
             for (idx, stmt) in insertions {
                 lines.insert(idx, stmt);
             }
@@ -238,7 +238,10 @@ pub fn run_test_suite(target: &Path) -> Result<TestSuiteReport> {
             .iter()
             .any(|d| d.severity == Severity::Error)
         {
-            type_errors.push(CheckReport::new(f.display().to_string(), compiled.diagnostics));
+            type_errors.push(CheckReport::new(
+                f.display().to_string(),
+                compiled.diagnostics,
+            ));
             failed += 1;
             continue;
         }

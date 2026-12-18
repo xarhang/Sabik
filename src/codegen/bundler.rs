@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 fn base64_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {
         let b0 = chunk[0] as u32;
         let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
@@ -37,11 +37,7 @@ fn base64_encode(input: &[u8]) -> String {
 /// - Defaults to `TargetCpu::Portable` SIMD so deployed binaries never `SIGILL` on older CPUs.
 /// - Embeds compiled `.so` bytes directly inside the output artifact (no hardcoded host cache paths!),
 ///   extracting on demand into `~/.pys/runtime/<sha>.so` on target machines (zero C++ compiler needed on target!).
-pub fn build_standalone(
-    file: &Path,
-    output: &Path,
-    target_cpu: TargetCpu,
-) -> Result<PathBuf> {
+pub fn build_standalone(file: &Path, output: &Path, target_cpu: TargetCpu) -> Result<PathBuf> {
     let source = std::fs::read_to_string(file)
         .with_context(|| format!("Failed to read '{}'", file.display()))?;
     let compiled = compile_source(file, &source, false);
@@ -85,12 +81,16 @@ pub fn build_standalone(
     if !embedded_blobs.is_empty() {
         embed_prelude.push_str("import base64 as _pys_b64, os as _pys_os, tempfile as _pys_tmp\n");
         embed_prelude.push_str("def _pys_extract_so(sha, b64_data):\n");
-        embed_prelude.push_str("    rt_dir = _pys_os.path.join(_pys_os.path.expanduser('~'), '.pys', 'runtime')\n");
+        embed_prelude.push_str(
+            "    rt_dir = _pys_os.path.join(_pys_os.path.expanduser('~'), '.pys', 'runtime')\n",
+        );
         embed_prelude.push_str("    try: _pys_os.makedirs(rt_dir, exist_ok=True)\n");
         embed_prelude.push_str("    except OSError: rt_dir = _pys_tmp.gettempdir()\n");
         embed_prelude.push_str("    so_path = _pys_os.path.join(rt_dir, f'pys_lib_{sha}.so')\n");
         embed_prelude.push_str("    if not _pys_os.path.isfile(so_path):\n");
-        embed_prelude.push_str("        with open(so_path, 'wb') as f: f.write(_pys_b64.b64decode(b64_data))\n");
+        embed_prelude.push_str(
+            "        with open(so_path, 'wb') as f: f.write(_pys_b64.b64decode(b64_data))\n",
+        );
         embed_prelude.push_str("    return so_path\n");
         for (orig_path, sha, b64) in &embedded_blobs {
             let quoted_orig = format!("{:?}", orig_path);
@@ -132,7 +132,7 @@ pub fn build_standalone(
                 insertions.push((idx, bind_stmt.clone()));
             }
         }
-        insertions.sort_by(|a, b| b.0.cmp(&a.0));
+        insertions.sort_by_key(|a| std::cmp::Reverse(a.0));
         for (idx, stmt) in insertions {
             lines.insert(idx, stmt);
         }

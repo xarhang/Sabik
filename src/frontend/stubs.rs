@@ -169,9 +169,10 @@ fn quick_resolve_type(expr: &Expr) -> PysType {
             other => PysType::Class(other.to_string()),
         },
         Expr::NoneLiteral(_) => PysType::NoneType,
-        Expr::BinOp(b) => {
-            PysType::union(vec![quick_resolve_type(&b.left), quick_resolve_type(&b.right)])
-        }
+        Expr::BinOp(b) => PysType::union(vec![
+            quick_resolve_type(&b.left),
+            quick_resolve_type(&b.right),
+        ]),
         Expr::Subscript(s) => {
             if let Expr::Name(base) = s.value.as_ref() {
                 match base.id.as_str() {

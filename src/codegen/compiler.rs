@@ -86,7 +86,11 @@ pub fn compile_or_load_region(
     let key_input = format!(
         "v8|{}|{}|{}|{}",
         cpu_fp,
-        if region.spec.fast_math { "fast" } else { "strict-fp" },
+        if region.spec.fast_math {
+            "fast"
+        } else {
+            "strict-fp"
+        },
         compiler_id,
         region.cpp_source
     );

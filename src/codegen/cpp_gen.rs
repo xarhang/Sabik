@@ -50,6 +50,28 @@ fn c_type_name(ty: &NativeType) -> String {
     }
 }
 
+/// Escape C++20 reserved keywords and internal codegen identifiers so any valid Python
+/// variable, parameter, or interface field name compiles cleanly with `g++`/`clang++`.
+fn cpp_ident(name: &str) -> String {
+    match name {
+        "alignas" | "alignof" | "and" | "and_eq" | "asm" | "auto" | "bitand" | "bitor" | "bool"
+        | "break" | "case" | "catch" | "char" | "char8_t" | "char16_t" | "char32_t" | "class"
+        | "compl" | "concept" | "const" | "consteval" | "constexpr" | "constinit"
+        | "const_cast" | "continue" | "co_await" | "co_return" | "co_yield" | "decltype"
+        | "default" | "delete" | "do" | "double" | "dynamic_cast" | "else" | "enum"
+        | "explicit" | "export" | "extern" | "false" | "float" | "for" | "friend" | "goto"
+        | "if" | "inline" | "int" | "long" | "mutable" | "namespace" | "new" | "noexcept"
+        | "not" | "not_eq" | "nullptr" | "operator" | "or" | "or_eq" | "private" | "protected"
+        | "public" | "register" | "reinterpret_cast" | "requires" | "return" | "short"
+        | "signed" | "sizeof" | "static" | "static_assert" | "static_cast" | "struct"
+        | "switch" | "template" | "this" | "thread_local" | "throw" | "true" | "try"
+        | "typedef" | "typeid" | "typename" | "union" | "unsigned" | "using" | "virtual"
+        | "void" | "volatile" | "wchar_t" | "while" | "xor" | "xor_eq" | "std" | "_pys_trap"
+        | "_local_trap" => format!("pys_v_{name}"),
+        _ => name.to_string(),
+    }
+}
+
 fn emit_struct_def(shape: &ObjectShape) -> String {
     let mut out = format!("extern \"C\" struct PysStruct_{} {{\n", shape.name);
     for f in &shape.fields {
@@ -59,7 +81,7 @@ fn emit_struct_def(shape: &ObjectShape) -> String {
             PysType::Bool => "bool",
             _ => "int64_t",
         };
-        out.push_str(&format!("    {} {};\n", ct, f.name));
+        out.push_str(&format!("    {} {};\n", ct, cpp_ident(&f.name)));
     }
     out.push_str("};\n");
     out.push_str(&format!(
@@ -218,9 +240,9 @@ pub fn generate_cpp_regions(
                     .iter()
                     .map(|p| match &p.ty {
                         NativeType::Struct(_) => {
-                            format!("const {}* {}", c_type_name(&p.ty), p.name)
+                            format!("const {}* {}", c_type_name(&p.ty), cpp_ident(&p.name))
                         }
-                        _ => format!("{} {}", c_type_name(&p.ty), p.name),
+                        _ => format!("{} {}", c_type_name(&p.ty), cpp_ident(&p.name)),
                     })
                     .collect();
                 hc_params.push("PysTrapInfo* _pys_trap".to_string());
@@ -274,8 +296,10 @@ pub fn generate_cpp_regions(
         let mut c_params: Vec<String> = params
             .iter()
             .map(|p| match &p.ty {
-                NativeType::Struct(_) => format!("const {}* {}", c_type_name(&p.ty), p.name),
-                _ => format!("{} {}", c_type_name(&p.ty), p.name),
+                NativeType::Struct(_) => {
+                    format!("const {}* {}", c_type_name(&p.ty), cpp_ident(&p.name))
+                }
+                _ => format!("{} {}", c_type_name(&p.ty), cpp_ident(&p.name)),
             })
             .collect();
         c_params.push("PysTrapInfo* _pys_trap".to_string());
@@ -376,16 +400,18 @@ impl<'a> FnCppEmitter<'a> {
                 match &a.targets[0] {
                     Expr::Name(n) => {
                         let name = n.id.to_string();
-                        if self.vars.contains_key(&name) {
+                        let cname = cpp_ident(&name);
+                        if let std::collections::hash_map::Entry::Vacant(e) = self.vars.entry(name)
+                        {
+                            let ct = c_type_name(&val_ty);
+                            e.insert(val_ty);
                             out.push_str(&format!(
-                                "{pad}{name} = ({val_code});\n{pad}if ({tv}->status != PYS_OK) {}\n",
+                                "{pad}{ct} {cname} = ({val_code});\n{pad}if ({tv}->status != PYS_OK) {}\n",
                                 self.trap_ret()
                             ));
                         } else {
-                            let ct = c_type_name(&val_ty);
-                            self.vars.insert(name.clone(), val_ty);
                             out.push_str(&format!(
-                                "{pad}{ct} {name} = ({val_code});\n{pad}if ({tv}->status != PYS_OK) {}\n",
+                                "{pad}{cname} = ({val_code});\n{pad}if ({tv}->status != PYS_OK) {}\n",
                                 self.trap_ret()
                             ));
                         }
@@ -397,7 +423,7 @@ impl<'a> FnCppEmitter<'a> {
                                 return;
                             };
                             let (line, col) = self.pos(s.range());
-                            let arr_name = arr.id.as_str();
+                            let arr_name = cpp_ident(arr.id.as_str());
                             out.push_str(&format!(
                                 "{pad}{{\n{pad}    size_t _idx = pys_bounds_idx({idx_code}, {arr_name}.len, {tv}, {line}, {col});\n{pad}    if ({tv}->status != PYS_OK) {}\n{pad}    {arr_name}.data[_idx] = ({val_code});\n{pad}}}\n",
                                 self.trap_ret()
@@ -422,10 +448,11 @@ impl<'a> FnCppEmitter<'a> {
                 };
                 if let Expr::Name(n) = aa.target.as_ref() {
                     let name = n.id.to_string();
+                    let cname = cpp_ident(&name);
                     let ct = c_type_name(&val_ty);
-                    self.vars.insert(name.clone(), val_ty);
+                    self.vars.insert(name, val_ty);
                     out.push_str(&format!(
-                        "{pad}{ct} {name} = ({val_code});\n{pad}if ({tv}->status != PYS_OK) {}\n",
+                        "{pad}{ct} {cname} = ({val_code});\n{pad}if ({tv}->status != PYS_OK) {}\n",
                         self.trap_ret()
                     ));
                 } else {
@@ -435,6 +462,7 @@ impl<'a> FnCppEmitter<'a> {
             Stmt::AugAssign(aa) => {
                 if let Expr::Name(n) = aa.target.as_ref() {
                     let name = n.id.as_str();
+                    let cname = cpp_ident(name);
                     let Some(lhs_ty) = self.vars.get(name).cloned() else {
                         self.ok = false;
                         return;
@@ -445,13 +473,13 @@ impl<'a> FnCppEmitter<'a> {
                     };
                     let (line, col) = self.pos(aa.range());
                     let Some((expr_code, _)) =
-                        self.emit_binop_code(name, &lhs_ty, aa.op, &rhs_code, &rhs_ty, line, col)
+                        self.emit_binop_code(&cname, &lhs_ty, aa.op, &rhs_code, &rhs_ty, line, col)
                     else {
                         self.ok = false;
                         return;
                     };
                     out.push_str(&format!(
-                        "{pad}{name} = ({expr_code});\n{pad}if ({tv}->status != PYS_OK) {}\n",
+                        "{pad}{cname} = ({expr_code});\n{pad}if ({tv}->status != PYS_OK) {}\n",
                         self.trap_ret()
                     ));
                 } else {
@@ -553,8 +581,9 @@ impl<'a> FnCppEmitter<'a> {
                         return;
                     }
                 };
-                let vname = iter_var.id.to_string();
-                self.vars.insert(vname.clone(), NativeType::I64);
+                let raw_vname = iter_var.id.to_string();
+                let vname = cpp_ident(&raw_vname);
+                self.vars.insert(raw_vname, NativeType::I64);
 
                 // Real multi-core `std::thread` emission for 1-arg `par_range(n)` when `n >= 16384`!
                 if is_par && call.arguments.args.len() == 1 && self.trap_var == "_pys_trap" {
@@ -564,7 +593,7 @@ impl<'a> FnCppEmitter<'a> {
                             if aa.op == Operator::Add {
                                 if let Expr::Name(n) = aa.target.as_ref() {
                                     if self.vars.get(n.id.as_str()) == Some(&NativeType::I64) {
-                                        return Some(n.id.to_string());
+                                        return Some(cpp_ident(n.id.as_str()));
                                     }
                                 }
                             }
@@ -710,7 +739,7 @@ impl<'a> FnCppEmitter<'a> {
             )),
             Expr::Name(n) => {
                 let ty = self.vars.get(n.id.as_str())?.clone();
-                Some((n.id.to_string(), ty))
+                Some((cpp_ident(n.id.as_str()), ty))
             }
             Expr::UnaryOp(u) => {
                 let (inner, ty) = self.emit_expr(&u.operand)?;
@@ -793,7 +822,7 @@ impl<'a> FnCppEmitter<'a> {
                             let fname = sl.value.to_str();
                             let field = shape.get_field(fname)?;
                             let fnt = pys_to_native_type(&field.ty)?;
-                            Some((format!("({vc}->{fname})"), fnt))
+                            Some((format!("({vc}->{})", cpp_ident(fname)), fnt))
                         } else {
                             None
                         }
@@ -803,7 +832,7 @@ impl<'a> FnCppEmitter<'a> {
                             let fname = sl.value.to_str();
                             let field = shape.get_field(fname)?;
                             let fnt = pys_to_native_type(&field.ty)?;
-                            Some((format!("({vc}.{fname})"), fnt))
+                            Some((format!("({vc}.{})", cpp_ident(fname)), fnt))
                         } else {
                             None
                         }

@@ -8,10 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - Open-source governance and documentation: `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub issue/PR templates, and `docs/` (`language-guide.md`, `cli-reference.md`, `error-codes.md`).
-- Expanded integration, edge-case, and 4-layer compiler hardening test suites (`66` tests total): differential C++20-vs-CPython parity matrix, 1,000-case no-panic UTF-8/syntax fuzz harness, 80-file real Python stdlib corpus test, and language/CLI/sandbox conformance checks.
+- Expanded integration, edge-case, 4-layer compiler hardening, and adversarial torture test suites (`74` tests total): differential C++20-vs-CPython parity matrix, 1,000-case no-panic UTF-8/syntax fuzz harness, 80-file real Python stdlib corpus test, C++20 keyword collision checks, Linux sandbox escape tests (`_ctypes`, `/etc/passwd`, `subprocess`, `RLIMIT_CPU`), and language/CLI conformance checks.
 - CI enforcement for `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`.
 
 ### Fixed
+- Escape C++20 reserved keywords (`auto`, `switch`, `template`, `double`, `new`, `this`, `namespace`, `virtual`, etc.) in `src/codegen/cpp_gen.rs` so valid Python variables, parameters, loop variables, and `interface` fields compile natively without `g++`/`clang++` collisions.
+- Report `E001` return type mismatch diagnostics at the exact `return` statement line and column instead of the `def` header.
 - Preserve container type when slicing `list[T]`, `i64_array`, `f64_array`, and `bytes` (`squares[:3]` now infers `list[int]` instead of `int`).
 - Allow structural `ObjectShape` literals (e.g. `{"count": 1}`) to assign to typed `dict[str, V]` when all field types are assignable to `V`.
 - Detect outer local `float` variables in `par_range` `E012` determinism checks (not only function parameters).

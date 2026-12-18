@@ -68,7 +68,7 @@ struct TypeChecker<'a> {
     current_fn_callees: BTreeSet<String>,
     current_fn_has_loop: bool,
     current_fn_has_par_range: bool,
-    current_fn_return_types: Vec<PysType>,
+    current_fn_return_types: Vec<(PysType, usize)>,
 }
 
 impl<'a> TypeChecker<'a> {
@@ -588,7 +588,12 @@ impl<'a> TypeChecker<'a> {
             let inferred = if self.current_fn_return_types.is_empty() {
                 PysType::NoneType
             } else {
-                PysType::union(self.current_fn_return_types.clone())
+                PysType::union(
+                    self.current_fn_return_types
+                        .iter()
+                        .map(|(ty, _)| ty.clone())
+                        .collect(),
+                )
             };
             final_sig.return_type = if f.is_async {
                 PysType::Awaitable(Box::new(inferred))
@@ -607,11 +612,9 @@ impl<'a> TypeChecker<'a> {
             } else {
                 final_sig.return_type.clone()
             };
-            for rt in &self.current_fn_return_types {
+            for (rt, ret_offset) in &self.current_fn_return_types {
                 if !rt.is_assignable_to(&expected_ret) {
-                    let pos = self
-                        .sm
-                        .byte_to_pos(self.source, usize::from(f.range().start()));
+                    let pos = self.sm.byte_to_pos(self.source, *ret_offset);
                     self.diags.push(Diagnostic::error(
                         pos.line,
                         pos.column,
@@ -728,7 +731,8 @@ impl<'a> TypeChecker<'a> {
                     Some(v) => self.infer_expr(v, None),
                     None => PysType::NoneType,
                 };
-                self.current_fn_return_types.push(rt);
+                self.current_fn_return_types
+                    .push((rt, usize::from(r.range().start())));
             }
             Stmt::Expr(e) => {
                 self.infer_expr(&e.value, None);

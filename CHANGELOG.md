@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-19
+
 ### Added
 - **Linux `aarch64` Release & Wheel Builds (`.github/workflows/release.yml`):** Added `ubuntu-24.04-arm` (`sabik-linux-aarch64.tar.gz`) and `manylinux` `aarch64` wheel targets alongside `x86_64`, macOS `aarch64`, and Windows `x64`.
 - **Relative Imports & Package Staging (`hir.rs`, `stubs.rs`, `type_checker.rs`, `executor.rs`):** Added `level` support for `from .models import ...` / `from ..shared import ...` across `StubLoader`, `TypeChecker`, and `stage_local_pys_deps` (with package-aware `__init__.py` staging).

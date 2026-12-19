@@ -135,7 +135,7 @@ Common commands:
 
 ---
 
-## Current Limitations (`v0.1.0`)
+## Current Limitations (`v0.1.1`)
 
 - **Sandbox platform support:** Kernel Landlock and Seccomp-BPF enforcement is Linux-only (`x86_64` and `aarch64`). On other platforms, only environment scrubbing and Python audit hooks apply.
 - **Package management:** `sabik add` delegates to `uv` or `python3 -m pip` inside `.venv` rather than implementing a separate dependency resolver.

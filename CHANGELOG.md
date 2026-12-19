@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-19
+
 ### Added
 - **PyPI Packaging (`pyproject.toml`):** Added `maturin` (`bindings = "bin"`, `no-default-features = true`) packaging so users can install via `pip install sabik` or `uv tool install sabik` with universal standalone binaries across Python 3.12–3.15.
 - **One-Liner Installers (`install.sh`, `install.ps1`):** Upgraded `install.sh` (Linux/macOS, SHA-256 verified release download or `--from-source`) and added `install.ps1` (Windows PowerShell, SHA-256 verified + User `PATH` setup).

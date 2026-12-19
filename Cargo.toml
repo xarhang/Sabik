@@ -1,6 +1,6 @@
 [package]
 name = "sabik"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Sabik — AI-Native Strict-Typed Python Superset (.pys), Hybrid C++20 Compiler & Capability Sandbox"
 license = "MIT"

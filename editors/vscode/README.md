@@ -7,7 +7,7 @@ Provides `.pys` syntax highlighting (`interface`, `i64_array`, `f64_array`, `par
 1. Install `sabik` (e.g. via `pip install sabik`, `./install.sh`, or `cargo install sabik` so `sabik` is on your `PATH`).
 2. Copy or symlink this folder into your VS Code / Cursor extensions directory:
    ```bash
-   ln -s "$(pwd)/editors/vscode" ~/.vscode/extensions/sabik-vscode-0.1.0
+   ln -s "$(pwd)/editors/vscode" ~/.vscode/extensions/sabik-vscode-0.1.1
    ```
 3. Reload the editor window (`Developer: Reload Window`).
 

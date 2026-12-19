@@ -5,9 +5,6 @@ on:
     tags:
       - "v*"
 
-permissions:
-  contents: write
-
 jobs:
   build-release:
     strategy:
@@ -39,29 +36,28 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          mkdir -p dist
+          mkdir -p dist out
           cp target/release/sabik LICENSE README.md llms.txt llms-full.txt dist/
-          tar -czf ${{ matrix.artifact }}.tar.gz -C dist .
+          tar -czf out/${{ matrix.artifact }}.tar.gz -C dist .
           if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum ${{ matrix.artifact }}.tar.gz > ${{ matrix.artifact }}.tar.gz.sha256
+            (cd out && sha256sum ${{ matrix.artifact }}.tar.gz > ${{ matrix.artifact }}.tar.gz.sha256)
           else
-            shasum -a 256 ${{ matrix.artifact }}.tar.gz > ${{ matrix.artifact }}.tar.gz.sha256
+            (cd out && shasum -a 256 ${{ matrix.artifact }}.tar.gz > ${{ matrix.artifact }}.tar.gz.sha256)
           fi
       - name: Package archive & SHA-256 checksum (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          New-Item -ItemType Directory -Force -Path dist, out | Out-Null
           Copy-Item target\release\sabik.exe, LICENSE, README.md, llms.txt, llms-full.txt dist\
-          Compress-Archive -Path dist\* -DestinationPath "${{ matrix.artifact }}.zip" -Force
-          $hash = (Get-FileHash "${{ matrix.artifact }}.zip" -Algorithm SHA256).Hash.ToLower()
-          "$hash  ${{ matrix.artifact }}.zip" | Out-File -Encoding ascii "${{ matrix.artifact }}.zip.sha256"
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v3
+          Compress-Archive -Path dist\* -DestinationPath "out\${{ matrix.artifact }}.zip" -Force
+          $hash = (Get-FileHash "out\${{ matrix.artifact }}.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  ${{ matrix.artifact }}.zip" | Out-File -Encoding ascii "out\${{ matrix.artifact }}.zip.sha256"
+      - name: Upload archive artifact
+        uses: actions/upload-artifact@v4
         with:
-          generate_release_notes: true
-          files: |
-            ${{ matrix.artifact }}.*
+          name: release-${{ matrix.artifact }}
+          path: out/*
 
   build-wheels:
     strategy:
@@ -85,24 +81,22 @@ jobs:
           git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
           git fetch --depth 1 origin "${{ github.sha }}"
           git checkout FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Build wheel (standalone bin)
+      - name: Build wheel (standalone bin via pyproject.toml)
         uses: PyO3/maturin-action@v1
         with:
           target: ${{ matrix.target }}
-          args: --release --no-default-features --out dist
+          args: --release --out dist
           manylinux: ${{ matrix.manylinux }}
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v4
         with:
           name: wheels-${{ matrix.os }}-${{ matrix.target }}
           path: dist
-      - name: Attach wheel to GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          files: dist/*
 
   build-sdist:
     runs-on: ubuntu-latest
@@ -114,6 +108,7 @@ jobs:
           git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
           git fetch --depth 1 origin "${{ github.sha }}"
           git checkout FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@stable
       - name: Build source distribution
         uses: PyO3/maturin-action@v1
         with:
@@ -124,6 +119,31 @@ jobs:
         with:
           name: wheels-sdist
           path: dist
+
+  publish-github-release:
+    name: Publish GitHub Release
+    needs: [build-release, build-wheels, build-sdist]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: all-assets
+          merge-multiple: true
+      - name: Download wheels and sdist
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          path: all-assets
+          merge-multiple: true
+      - name: Create GitHub Release with all assets
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          files: all-assets/*
 
   publish-pypi:
     name: Publish to PyPI (Trusted Publisher)

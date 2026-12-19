@@ -166,7 +166,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `src/codegen/bundler.rs` | P4 | `verified` | 388 | `4830acd28fda` | `build_standalone()` (portable SIMD, atomic `~/.sabik/runtime/sabik_lib_<sha>.<ext>`, recursive multi-file `.pys` `sys.meta_path` bundler) |
 | `src/runtime/mod.rs` | P1A–P4 | `verified` | 6 | `d5d6dc82b8f8` | Runtime module exports (`#[cfg(feature = "embedded")] native_stdlib`) |
 | `src/runtime/executor.rs` | P1A–P2 | `verified` | 498 | `2aafb3e8e6dd` | `execute_file()` (package-aware relative import `.pys` staging, `compile_regions_parallel`, `PYTHONUTF8=1`), `run_test_suite()`, `remap_traceback()` |
-| `src/runtime/sandbox.rs` | P1B | `verified` | 1726 | `12afd41cd110` | `execute_in_sandbox()` (Linux Landlock/Seccomp-BPF, macOS tightened Seatbelt + `setrlimit` + RSS/timeout watchdog, Windows AppContainer + Full Job Object) |
+| `src/runtime/sandbox.rs` | P1B | `verified` | 1718 | `1598186393bc` | `execute_in_sandbox()` (Linux Landlock/Seccomp-BPF, macOS tightened Seatbelt + `setrlimit` + RSS/timeout watchdog, Windows AppContainer + Full Job Object) |
 | `src/runtime/embedded_py.rs` | P3 | `verified` | 196 | `ca65903b7913` | `execute_embedded()` (`#[cfg(feature = "embedded")]` `PyO3 0.30.1` + clean opt-out error when disabled) |
 | `src/runtime/native_stdlib.rs` | P3 | `verified` | 191 | `3b9a991c1dd0` | `#[pymodule] pys_native` (single-pass `PyJsonSeed` `json_loads`, `sha256_hex_py`, `read_text`, parallel `compile_pys_module`) |
 | `src/runtime/pkg_manager.rs` | P4 | `verified` | 85 | `bf7f23eb5b51` | `add_packages()` (cross-platform `uv` / `pip` `.venv` delegation) |

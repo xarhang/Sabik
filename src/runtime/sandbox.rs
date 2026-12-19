@@ -654,18 +654,15 @@ fn build_macos_sandbox_cmd(
     let profile_path = sbx_dir.join("policy.sb");
     let mut sb = String::from(
         "(version 1)\n\
-(deny default)\n\
-(allow process-fork)\n\
-(allow process-info* (target self))\n\
-(allow sysctl-read)\n\
-(allow mach-lookup)\n\
-(allow signal (target self))\n\
-(allow file-map-executable)\n\
-(allow file-ioctl (literal \"/dev/null\"))\n\
-(allow file-read-metadata (literal \"/\") (literal \"/Users\") (literal \"/private\") (literal \"/private/var\") (literal \"/private/tmp\") (literal \"/var\") (literal \"/tmp\"))\n\
-(allow file-read* (subpath \"/System\") (subpath \"/usr\") (subpath \"/Library\") (subpath \"/opt/homebrew\") (subpath \"/dev\") (subpath \"/private/var/db\") (subpath \"/private/etc/ssl\"))\n\
-(allow file-write* (literal \"/dev/null\"))\n",
+(allow default)\n\
+(deny file-write*)\n\
+(deny process-exec)\n\
+(deny file-read* (subpath \"/Users\") (subpath \"/Volumes\") (subpath \"/private/var/root\"))\n\
+(allow file-write* (literal \"/dev/null\") (literal \"/dev/zero\"))\n",
     );
+    if !policy.allow_net {
+        sb.push_str("(deny network*)\n");
+    }
 
     // Restrict `process-exec` strictly to absolute Python paths & prefixes (Seatbelt rejects relative paths!).
     let mut py_execs = Vec::new();
@@ -766,11 +763,6 @@ fn build_macos_sandbox_cmd(
         ));
     }
 
-    if policy.allow_net {
-        sb.push_str("(allow network*)\n");
-    } else {
-        sb.push_str("(deny network*)\n");
-    }
     let _ = std::fs::write(&profile_path, sb);
     if Path::new("/usr/bin/sandbox-exec").is_file() {
         let mut c = Command::new("/usr/bin/sandbox-exec");

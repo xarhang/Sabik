@@ -3,6 +3,38 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LiteralValue {
+    Str(String),
+    Int(i64),
+    Bool(bool),
+}
+
+impl LiteralValue {
+    pub fn primitive_type(&self) -> PysType {
+        match self {
+            LiteralValue::Str(_) => PysType::Str,
+            LiteralValue::Int(_) => PysType::Int,
+            LiteralValue::Bool(_) => PysType::Bool,
+        }
+    }
+
+    pub fn python_repr(&self) -> String {
+        match self {
+            LiteralValue::Str(s) => format!("{s:?}"),
+            LiteralValue::Int(i) => i.to_string(),
+            LiteralValue::Bool(b) => if *b { "True" } else { "False" }.to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ProtocolShape {
+    pub name: String,
+    pub methods: BTreeMap<String, FunctionSig>,
+    pub attrs: BTreeMap<String, PysType>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FieldSig {
     pub name: String,
     pub ty: PysType,
@@ -72,6 +104,8 @@ pub enum PysType {
         ret: Box<PysType>,
     },
     Awaitable(Box<PysType>),
+    Literal(Vec<LiteralValue>),
+    Protocol(ProtocolShape),
     Object(ObjectShape),
     Class(String),
     Module(String),
@@ -148,6 +182,82 @@ impl PysType {
         matches!(self, PysType::Int | PysType::Float | PysType::Bool)
     }
 
+    pub fn substitute(&self, bindings: &HashMap<String, PysType>) -> PysType {
+        match self {
+            PysType::TypeVar(name) => bindings.get(name).cloned().unwrap_or_else(|| self.clone()),
+            PysType::List(a) => PysType::List(Box::new(a.substitute(bindings))),
+            PysType::Set(a) => PysType::Set(Box::new(a.substitute(bindings))),
+            PysType::Dict(k, v) => PysType::Dict(
+                Box::new(k.substitute(bindings)),
+                Box::new(v.substitute(bindings)),
+            ),
+            PysType::Tuple(ts) => {
+                PysType::Tuple(ts.iter().map(|t| t.substitute(bindings)).collect())
+            }
+            PysType::Union(ts) => {
+                PysType::union(ts.iter().map(|t| t.substitute(bindings)).collect())
+            }
+            PysType::Awaitable(a) => PysType::Awaitable(Box::new(a.substitute(bindings))),
+            PysType::Callable { params, ret } => PysType::Callable {
+                params: params.iter().map(|p| p.substitute(bindings)).collect(),
+                ret: Box::new(ret.substitute(bindings)),
+            },
+            other => other.clone(),
+        }
+    }
+
+    /// Infer `TypeVar` bindings by matching a parameter type against a concrete argument type.
+    pub fn unify_type_vars(
+        param: &PysType,
+        arg: &PysType,
+        bindings: &mut HashMap<String, PysType>,
+    ) {
+        if matches!(arg, PysType::Any | PysType::Unknown | PysType::Never) {
+            return;
+        }
+        match (param, arg) {
+            (PysType::TypeVar(tv), concrete) => {
+                if !bindings.contains_key(tv) {
+                    bindings.insert(tv.clone(), concrete.clone());
+                }
+            }
+            (PysType::List(p), PysType::List(a)) => Self::unify_type_vars(p, a, bindings),
+            (PysType::Set(p), PysType::Set(a)) => Self::unify_type_vars(p, a, bindings),
+            (PysType::Dict(pk, pv), PysType::Dict(ak, av)) => {
+                Self::unify_type_vars(pk, ak, bindings);
+                Self::unify_type_vars(pv, av, bindings);
+            }
+            (PysType::Tuple(ps), PysType::Tuple(as_)) if ps.len() == as_.len() => {
+                for (p, a) in ps.iter().zip(as_.iter()) {
+                    Self::unify_type_vars(p, a, bindings);
+                }
+            }
+            (PysType::Awaitable(p), PysType::Awaitable(a)) => Self::unify_type_vars(p, a, bindings),
+            (PysType::Union(ps), a) => {
+                for p in ps {
+                    if matches!(p, PysType::TypeVar(_)) && !matches!(a, PysType::NoneType) {
+                        Self::unify_type_vars(p, a, bindings);
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn contains_type_var(&self) -> bool {
+        match self {
+            PysType::TypeVar(_) => true,
+            PysType::List(t) | PysType::Set(t) | PysType::Awaitable(t) => t.contains_type_var(),
+            PysType::Dict(k, v) => k.contains_type_var() || v.contains_type_var(),
+            PysType::Tuple(ts) | PysType::Union(ts) => ts.iter().any(|t| t.contains_type_var()),
+            PysType::Callable { params, ret } => {
+                params.iter().any(|p| p.contains_type_var()) || ret.contains_type_var()
+            }
+            _ => false,
+        }
+    }
+
     /// Check whether a value of type `self` can be assigned/passed where `expected` is required.
     pub fn is_assignable_to(&self, expected: &PysType) -> bool {
         if matches!(self, PysType::Any | PysType::Unknown | PysType::Never)
@@ -214,6 +324,20 @@ impl PysType {
                     && (matches!(**v, PysType::Any | PysType::Unknown)
                         || src.fields.iter().all(|f| f.ty.is_assignable_to(v)))
             }
+            (PysType::Literal(src), PysType::Literal(exp)) => src.iter().all(|v| exp.contains(v)),
+            (PysType::Literal(src), PysType::Str) => {
+                src.iter().all(|v| matches!(v, LiteralValue::Str(_)))
+            }
+            (PysType::Literal(src), PysType::Int) => {
+                src.iter().all(|v| matches!(v, LiteralValue::Int(_)))
+            }
+            (PysType::Literal(src), PysType::Float) => src
+                .iter()
+                .all(|v| matches!(v, LiteralValue::Int(_) | LiteralValue::Bool(_))),
+            (PysType::Literal(src), PysType::Bool) => {
+                src.iter().all(|v| matches!(v, LiteralValue::Bool(_)))
+            }
+            (PysType::Protocol(a), PysType::Protocol(b)) => a.name == b.name,
             (PysType::Callable { .. }, PysType::Callable { .. }) => true,
             (PysType::Awaitable(a), PysType::Awaitable(b)) => a.is_assignable_to(b),
             (PysType::Class(a), PysType::Class(b)) => a == b || b == "object",
@@ -264,6 +388,11 @@ impl PysType {
             PysType::Awaitable(inner) => {
                 format!("Awaitable[{}]", inner.canonical_python_annotation())
             }
+            PysType::Literal(vals) => {
+                let parts: Vec<String> = vals.iter().map(|v| v.python_repr()).collect();
+                format!("Literal[{}]", parts.join(", "))
+            }
+            PysType::Protocol(proto) => proto.name.clone(),
             PysType::Object(shape) => shape.name.clone(),
             PysType::Class(name) => name.clone(),
             PysType::Module(_) => "Any".to_string(),
@@ -304,6 +433,10 @@ pub struct TypeEnv {
     pub interfaces: BTreeMap<String, ObjectShape>,
     pub functions: BTreeMap<String, FunctionSig>,
     pub classes: BTreeMap<String, BTreeMap<String, PysType>>,
+    pub class_methods: BTreeMap<String, BTreeMap<String, FunctionSig>>,
+    pub class_parents: BTreeMap<String, Vec<String>>,
+    pub protocols: BTreeMap<String, ProtocolShape>,
+    pub dataclasses: BTreeMap<String, ObjectShape>,
 }
 
 impl TypeEnv {
@@ -386,6 +519,11 @@ impl TypeEnv {
             "Callable",
             "Final",
             "TypedDict",
+            "Literal",
+            "Protocol",
+            "Generic",
+            "TypeVar",
+            "Awaitable",
             "dataclass",
             "i64_array",
             "f64_array",
@@ -415,7 +553,98 @@ impl TypeEnv {
             interfaces: BTreeMap::new(),
             functions: BTreeMap::new(),
             classes: BTreeMap::new(),
+            class_methods: BTreeMap::new(),
+            class_parents: BTreeMap::new(),
+            protocols: BTreeMap::new(),
+            dataclasses: BTreeMap::new(),
         }
+    }
+
+    pub fn is_subclass(&self, sub: &str, sup: &str) -> bool {
+        if sub == sup || sup == "object" {
+            return true;
+        }
+        if let Some(parents) = self.class_parents.get(sub) {
+            return parents.iter().any(|p| self.is_subclass(p, sup));
+        }
+        false
+    }
+
+    pub fn lookup_class_method(&self, class_name: &str, method: &str) -> Option<&FunctionSig> {
+        if let Some(sig) = self
+            .class_methods
+            .get(class_name)
+            .and_then(|m| m.get(method))
+        {
+            return Some(sig);
+        }
+        if let Some(parents) = self.class_parents.get(class_name) {
+            for p in parents {
+                if let Some(sig) = self.lookup_class_method(p, method) {
+                    return Some(sig);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn lookup_class_attr(&self, class_name: &str, attr: &str) -> Option<&PysType> {
+        if let Some(ty) = self.classes.get(class_name).and_then(|m| m.get(attr)) {
+            return Some(ty);
+        }
+        if let Some(parents) = self.class_parents.get(class_name) {
+            for p in parents {
+                if let Some(ty) = self.lookup_class_attr(p, attr) {
+                    return Some(ty);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn missing_protocol_member(
+        &self,
+        class_name: &str,
+        proto: &ProtocolShape,
+    ) -> Option<String> {
+        for (attr, exp_ty) in &proto.attrs {
+            match self.lookup_class_attr(class_name, attr) {
+                Some(actual) if actual.is_assignable_to(exp_ty) => {}
+                Some(actual) => {
+                    return Some(format!(
+                        "attribute '{attr}' has type '{actual}', expected '{exp_ty}'"
+                    ));
+                }
+                None => return Some(format!("missing required attribute '{attr}: {exp_ty}'")),
+            }
+        }
+        for (mname, msig) in &proto.methods {
+            match self.lookup_class_method(class_name, mname) {
+                Some(actual) => {
+                    // Compare non-self params count & return type
+                    let exp_p: Vec<&ParamSig> =
+                        msig.params.iter().filter(|p| p.name != "self").collect();
+                    let act_p: Vec<&ParamSig> =
+                        actual.params.iter().filter(|p| p.name != "self").collect();
+                    if act_p.len() < exp_p.len() {
+                        return Some(format!(
+                            "method '{mname}' accepts {} arg(s), Protocol '{}' requires {}",
+                            act_p.len(),
+                            proto.name,
+                            exp_p.len()
+                        ));
+                    }
+                    if !actual.return_type.is_assignable_to(&msig.return_type) {
+                        return Some(format!(
+                            "method '{mname}' returns '{}', expected '{}'",
+                            actual.return_type, msig.return_type
+                        ));
+                    }
+                }
+                None => return Some(format!("missing required method '{mname}'")),
+            }
+        }
+        None
     }
 
     pub fn push_scope(&mut self) {

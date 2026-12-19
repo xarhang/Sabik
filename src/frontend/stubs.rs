@@ -1,10 +1,13 @@
 use crate::frontend::parser::parse_module_py314;
 use crate::frontend::preprocessor::preprocess_pys;
-use crate::frontend::types::{FunctionSig, ObjectShape, ParamSig, PysType};
+use crate::frontend::types::{
+    FieldSig, FunctionSig, LiteralValue, ObjectShape, ParamSig, ProtocolShape, PysType,
+};
 use crate::project::cache_db::sha256_hex;
 use crate::project::config::resolve_site_packages;
 use ruff_python_ast::{Expr, Stmt};
-use std::collections::BTreeMap;
+use ruff_text_size::Ranged;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default)]
@@ -13,6 +16,10 @@ pub struct ModuleExportStub {
     pub sig_sha256: String,
     pub functions: BTreeMap<String, FunctionSig>,
     pub interfaces: BTreeMap<String, ObjectShape>,
+    pub protocols: BTreeMap<String, ProtocolShape>,
+    pub dataclasses: BTreeMap<String, ObjectShape>,
+    pub classes: BTreeMap<String, BTreeMap<String, PysType>>,
+    pub class_methods: BTreeMap<String, BTreeMap<String, FunctionSig>>,
     pub variables: BTreeMap<String, PysType>,
 }
 
@@ -55,9 +62,39 @@ impl StubLoader {
         None
     }
 
-    /// Parse only top-level exported signatures (functions, interfaces, typed variables) from a module.
+    /// Resolve a local workspace module (ignoring `.venv` site-packages) for multi-file `.pys` execution.
+    pub fn find_local_pys_file(&self, module_name: &str) -> Option<PathBuf> {
+        let rel_path = module_name.replace('.', "/");
+        for root in [&self.current_dir, &self.project_root] {
+            let candidate = root.join(format!("{rel_path}.pys"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+            let pkg_init = root.join(&rel_path).join("__init__.pys");
+            if pkg_init.is_file() {
+                return Some(pkg_init);
+            }
+        }
+        None
+    }
+
+    /// Parse only top-level exported signatures (functions, interfaces, protocols, dataclasses, classes, vars).
     pub fn load_module_stub(&self, module_name: &str) -> Option<ModuleExportStub> {
+        let mut visited = HashSet::new();
+        self.load_module_stub_inner(module_name, &mut visited, 0)
+    }
+
+    fn load_module_stub_inner(
+        &self,
+        module_name: &str,
+        visited: &mut HashSet<PathBuf>,
+        depth: usize,
+    ) -> Option<ModuleExportStub> {
+        const MAX_STUB_IMPORT_DEPTH: usize = 4;
         let path = self.find_module_file(module_name)?;
+        if depth > MAX_STUB_IMPORT_DEPTH || !visited.insert(path.clone()) {
+            return None;
+        }
         let raw = std::fs::read_to_string(&path).ok()?;
         let is_pys = path
             .extension()
@@ -76,68 +113,135 @@ impl StubLoader {
             ..Default::default()
         };
 
+        let mut imported_ifaces: BTreeMap<String, ObjectShape> = BTreeMap::new();
+        let mut imported_protos: BTreeMap<String, ProtocolShape> = BTreeMap::new();
         let mut sig_buf = String::new();
         for stmt in &parsed.module.body {
             match stmt {
-                Stmt::FunctionDef(f) => {
-                    let params: Vec<ParamSig> = f
-                        .parameters
-                        .args
-                        .iter()
-                        .map(|p| ParamSig {
-                            name: p.parameter.name.to_string(),
-                            ty: p
-                                .parameter
-                                .annotation
-                                .as_deref()
-                                .map(quick_resolve_type)
-                                .unwrap_or(PysType::Any),
-                            has_default: p.default.is_some(),
-                        })
-                        .collect();
-                    let ret = f
-                        .returns
-                        .as_deref()
-                        .map(quick_resolve_type)
-                        .unwrap_or(PysType::Any);
-                    sig_buf.push_str(&format!("def {}->{};", f.name, ret));
-                    stub.functions.insert(
-                        f.name.to_string(),
-                        FunctionSig {
-                            name: f.name.to_string(),
-                            params,
-                            return_type: ret,
-                            is_variadic: f.parameters.vararg.is_some(),
-                            has_kwargs: f.parameters.kwarg.is_some(),
-                        },
-                    );
-                }
-                Stmt::ClassDef(c) => {
-                    let mut fields = Vec::new();
-                    for body_stmt in &c.body {
-                        if let Stmt::AnnAssign(aa) = body_stmt {
-                            if let Expr::Name(n) = aa.target.as_ref() {
-                                let ty = quick_resolve_type(&aa.annotation);
-                                fields.push(crate::frontend::types::FieldSig {
-                                    name: n.id.to_string(),
-                                    ty,
-                                    has_default: aa.value.is_some(),
-                                    doc: None,
-                                });
+                Stmt::ImportFrom(imp) => {
+                    if let Some(mod_id) = &imp.module {
+                        let dep_name = mod_id.to_string();
+                        if let Some(dep_stub) =
+                            self.load_module_stub_inner(&dep_name, visited, depth + 1)
+                        {
+                            for alias in &imp.names {
+                                let orig = alias.name.to_string();
+                                let bind = alias
+                                    .asname
+                                    .as_ref()
+                                    .map(|a| a.to_string())
+                                    .unwrap_or_else(|| orig.clone());
+                                if let Some(sh) = dep_stub.interfaces.get(&orig) {
+                                    imported_ifaces.insert(bind.clone(), sh.clone());
+                                }
+                                if let Some(pr) = dep_stub.protocols.get(&orig) {
+                                    imported_protos.insert(bind.clone(), pr.clone());
+                                }
                             }
                         }
                     }
-                    let shape = ObjectShape {
-                        name: c.name.to_string(),
-                        is_inline: false,
-                        fields,
-                    };
-                    sig_buf.push_str(&format!("class {}:{};", c.name, shape.fields.len()));
-                    stub.interfaces.insert(c.name.to_string(), shape);
+                }
+                Stmt::FunctionDef(f) => {
+                    let type_params: Vec<String> = f
+                        .type_params
+                        .as_ref()
+                        .map(|tp| {
+                            tp.type_params
+                                .iter()
+                                .filter_map(|t| match t {
+                                    ruff_python_ast::TypeParam::TypeVar(tv) => {
+                                        Some(tv.name.to_string())
+                                    }
+                                    _ => None,
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let sig = extract_fn_sig(f, &type_params);
+                    sig_buf.push_str(&format!("def {}->{};", f.name, sig.return_type));
+                    stub.functions.insert(f.name.to_string(), sig);
+                }
+                Stmt::ClassDef(c) => {
+                    let start = usize::from(c.range().start()) as u32;
+                    let is_iface = pre.interface_offsets.contains(&start);
+                    let is_typed_dict = c.arguments.as_ref().is_some_and(|args| {
+                        args.args
+                            .iter()
+                            .any(|a| matches!(a, Expr::Name(n) if n.id.as_str() == "TypedDict"))
+                    });
+                    let is_protocol = c.arguments.as_ref().is_some_and(|args| {
+                        args.args
+                            .iter()
+                            .any(|a| matches!(a, Expr::Name(n) if n.id.as_str() == "Protocol"))
+                    });
+                    let is_dataclass = c.decorator_list.iter().any(|d| match &d.expression {
+                        Expr::Name(n) => n.id.as_str() == "dataclass",
+                        Expr::Call(call) => {
+                            matches!(call.func.as_ref(), Expr::Name(n) if n.id.as_str() == "dataclass")
+                        }
+                        _ => false,
+                    });
+
+                    let mut fields = Vec::new();
+                    let mut attrs = BTreeMap::new();
+                    let mut methods = BTreeMap::new();
+                    for body_stmt in &c.body {
+                        match body_stmt {
+                            Stmt::AnnAssign(aa) => {
+                                if let Expr::Name(n) = aa.target.as_ref() {
+                                    let ty = quick_resolve_type(&aa.annotation, &[]);
+                                    fields.push(FieldSig {
+                                        name: n.id.to_string(),
+                                        ty: ty.clone(),
+                                        has_default: aa.value.is_some(),
+                                        doc: None,
+                                    });
+                                    attrs.insert(n.id.to_string(), ty);
+                                }
+                            }
+                            Stmt::FunctionDef(m) => {
+                                methods.insert(m.name.to_string(), extract_fn_sig(m, &[]));
+                            }
+                            _ => {}
+                        }
+                    }
+
+                    let cname = c.name.to_string();
+                    if is_iface || is_typed_dict {
+                        let shape = ObjectShape {
+                            name: cname.clone(),
+                            is_inline: false,
+                            fields,
+                        };
+                        sig_buf.push_str(&format!("iface {}:{};", cname, shape.fields.len()));
+                        stub.interfaces.insert(cname, shape);
+                    } else if is_protocol {
+                        let proto = ProtocolShape {
+                            name: cname.clone(),
+                            methods,
+                            attrs,
+                        };
+                        sig_buf.push_str(&format!("proto {}:{};", cname, proto.methods.len()));
+                        stub.protocols.insert(cname, proto);
+                    } else {
+                        if is_dataclass {
+                            let shape = ObjectShape {
+                                name: cname.clone(),
+                                is_inline: false,
+                                fields,
+                            };
+                            sig_buf.push_str(&format!("dc {}:{};", cname, shape.fields.len()));
+                            stub.dataclasses.insert(cname.clone(), shape);
+                        } else {
+                            sig_buf.push_str(&format!("class {}:{};", cname, attrs.len()));
+                        }
+                        stub.classes.insert(cname.clone(), attrs);
+                        stub.class_methods.insert(cname, methods);
+                    }
                 }
                 Stmt::AnnAssign(aa) => {
                     if let Expr::Name(n) = aa.target.as_ref() {
-                        let ty = quick_resolve_type(&aa.annotation);
+                        let ty = quick_resolve_type(&aa.annotation, &[]);
                         sig_buf.push_str(&format!("var {}:{};", n.id, ty));
                         stub.variables.insert(n.id.to_string(), ty);
                     }
@@ -145,6 +249,51 @@ impl StubLoader {
                 _ => {}
             }
         }
+
+        // Second pass: resolve intra-stub and imported references
+        // (`Class("Position")` -> `Object(Position)` / `Protocol(...)`)
+        let mut ifaces = imported_ifaces;
+        for (k, v) in &stub.interfaces {
+            ifaces.insert(k.clone(), v.clone());
+        }
+        let mut protos = imported_protos;
+        for (k, v) in &stub.protocols {
+            protos.insert(k.clone(), v.clone());
+        }
+        for f in stub.functions.values_mut() {
+            for p in &mut f.params {
+                p.ty = resolve_intra_stub_type(&p.ty, &ifaces, &protos);
+            }
+            f.return_type = resolve_intra_stub_type(&f.return_type, &ifaces, &protos);
+        }
+        for shape in stub.interfaces.values_mut() {
+            for fd in &mut shape.fields {
+                fd.ty = resolve_intra_stub_type(&fd.ty, &ifaces, &protos);
+            }
+        }
+        for dc in stub.dataclasses.values_mut() {
+            for fd in &mut dc.fields {
+                fd.ty = resolve_intra_stub_type(&fd.ty, &ifaces, &protos);
+            }
+        }
+        for attrs in stub.classes.values_mut() {
+            for ty in attrs.values_mut() {
+                *ty = resolve_intra_stub_type(ty, &ifaces, &protos);
+            }
+        }
+        for ms in stub.class_methods.values_mut() {
+            for m in ms.values_mut() {
+                for p in &mut m.params {
+                    p.ty = resolve_intra_stub_type(&p.ty, &ifaces, &protos);
+                }
+                m.return_type = resolve_intra_stub_type(&m.return_type, &ifaces, &protos);
+            }
+        }
+        for v in stub.variables.values_mut() {
+            *v = resolve_intra_stub_type(v, &ifaces, &protos);
+        }
+
+        visited.remove(&stub.path);
         stub.sig_sha256 = sha256_hex(sig_buf.as_bytes());
         Some(stub)
     }
@@ -154,31 +303,174 @@ impl StubLoader {
     }
 }
 
-fn quick_resolve_type(expr: &Expr) -> PysType {
-    match expr {
-        Expr::Name(n) => match n.id.as_str() {
-            "int" => PysType::Int,
-            "float" => PysType::Float,
-            "bool" => PysType::Bool,
-            "str" => PysType::Str,
-            "bytes" => PysType::Bytes,
-            "None" => PysType::NoneType,
-            "i64_array" => PysType::I64Array,
-            "f64_array" => PysType::F64Array,
-            "Any" => PysType::Any,
-            other => PysType::Class(other.to_string()),
+fn resolve_intra_stub_type(
+    ty: &PysType,
+    ifaces: &BTreeMap<String, ObjectShape>,
+    protos: &BTreeMap<String, ProtocolShape>,
+) -> PysType {
+    match ty {
+        PysType::Class(name) => {
+            if let Some(sh) = ifaces.get(name) {
+                PysType::Object(sh.clone())
+            } else if let Some(pr) = protos.get(name) {
+                PysType::Protocol(pr.clone())
+            } else {
+                ty.clone()
+            }
+        }
+        PysType::List(t) => PysType::List(Box::new(resolve_intra_stub_type(t, ifaces, protos))),
+        PysType::Set(t) => PysType::Set(Box::new(resolve_intra_stub_type(t, ifaces, protos))),
+        PysType::Dict(k, v) => PysType::Dict(
+            Box::new(resolve_intra_stub_type(k, ifaces, protos)),
+            Box::new(resolve_intra_stub_type(v, ifaces, protos)),
+        ),
+        PysType::Tuple(ts) => PysType::Tuple(
+            ts.iter()
+                .map(|t| resolve_intra_stub_type(t, ifaces, protos))
+                .collect(),
+        ),
+        PysType::Union(ts) => PysType::union(
+            ts.iter()
+                .map(|t| resolve_intra_stub_type(t, ifaces, protos))
+                .collect(),
+        ),
+        PysType::Awaitable(t) => {
+            PysType::Awaitable(Box::new(resolve_intra_stub_type(t, ifaces, protos)))
+        }
+        PysType::Callable { params, ret } => PysType::Callable {
+            params: params
+                .iter()
+                .map(|p| resolve_intra_stub_type(p, ifaces, protos))
+                .collect(),
+            ret: Box::new(resolve_intra_stub_type(ret, ifaces, protos)),
         },
+        other => other.clone(),
+    }
+}
+
+fn extract_fn_sig(f: &ruff_python_ast::StmtFunctionDef, type_params: &[String]) -> FunctionSig {
+    let params: Vec<ParamSig> = f
+        .parameters
+        .args
+        .iter()
+        .map(|p| ParamSig {
+            name: p.parameter.name.to_string(),
+            ty: p
+                .parameter
+                .annotation
+                .as_deref()
+                .map(|e| quick_resolve_type(e, type_params))
+                .unwrap_or(PysType::Any),
+            has_default: p.default.is_some(),
+        })
+        .collect();
+    let ret = f
+        .returns
+        .as_deref()
+        .map(|e| quick_resolve_type(e, type_params))
+        .unwrap_or(PysType::Any);
+    FunctionSig {
+        name: f.name.to_string(),
+        params,
+        return_type: ret,
+        is_variadic: f.parameters.vararg.is_some(),
+        has_kwargs: f.parameters.kwarg.is_some(),
+    }
+}
+
+fn quick_literal_value(expr: &Expr) -> Option<LiteralValue> {
+    match expr {
+        Expr::StringLiteral(s) => Some(LiteralValue::Str(s.value.to_str().to_string())),
+        Expr::BooleanLiteral(b) => Some(LiteralValue::Bool(b.value)),
+        Expr::NumberLiteral(n) => match &n.value {
+            ruff_python_ast::Number::Int(i) => i.as_i64().map(LiteralValue::Int),
+            _ => None,
+        },
+        Expr::UnaryOp(u) if u.op == ruff_python_ast::UnaryOp::USub => {
+            if let Expr::NumberLiteral(n) = u.operand.as_ref() {
+                if let ruff_python_ast::Number::Int(i) = &n.value {
+                    return i
+                        .as_i64()
+                        .and_then(|v| v.checked_neg())
+                        .map(LiteralValue::Int);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn quick_resolve_type(expr: &Expr, type_params: &[String]) -> PysType {
+    match expr {
+        Expr::Name(n) => {
+            if type_params.iter().any(|t| t == n.id.as_str()) {
+                return PysType::TypeVar(n.id.to_string());
+            }
+            match n.id.as_str() {
+                "int" => PysType::Int,
+                "float" => PysType::Float,
+                "bool" => PysType::Bool,
+                "str" => PysType::Str,
+                "bytes" => PysType::Bytes,
+                "None" => PysType::NoneType,
+                "i64_array" => PysType::I64Array,
+                "f64_array" => PysType::F64Array,
+                "Any" => PysType::Any,
+                other => PysType::Class(other.to_string()),
+            }
+        }
         Expr::NoneLiteral(_) => PysType::NoneType,
         Expr::BinOp(b) => PysType::union(vec![
-            quick_resolve_type(&b.left),
-            quick_resolve_type(&b.right),
+            quick_resolve_type(&b.left, type_params),
+            quick_resolve_type(&b.right, type_params),
         ]),
         Expr::Subscript(s) => {
             if let Expr::Name(base) = s.value.as_ref() {
                 match base.id.as_str() {
-                    "list" | "List" => PysType::List(Box::new(quick_resolve_type(&s.slice))),
-                    "set" | "Set" => PysType::Set(Box::new(quick_resolve_type(&s.slice))),
-                    "Optional" => PysType::optional(quick_resolve_type(&s.slice)),
+                    "list" | "List" => {
+                        PysType::List(Box::new(quick_resolve_type(&s.slice, type_params)))
+                    }
+                    "set" | "Set" => {
+                        PysType::Set(Box::new(quick_resolve_type(&s.slice, type_params)))
+                    }
+                    "dict" | "Dict" => {
+                        if let Expr::Tuple(t) = s.slice.as_ref() {
+                            if t.elts.len() == 2 {
+                                return PysType::Dict(
+                                    Box::new(quick_resolve_type(&t.elts[0], type_params)),
+                                    Box::new(quick_resolve_type(&t.elts[1], type_params)),
+                                );
+                            }
+                        }
+                        PysType::Dict(Box::new(PysType::Any), Box::new(PysType::Any))
+                    }
+                    "tuple" | "Tuple" => {
+                        if let Expr::Tuple(t) = s.slice.as_ref() {
+                            PysType::Tuple(
+                                t.elts
+                                    .iter()
+                                    .map(|e| quick_resolve_type(e, type_params))
+                                    .collect(),
+                            )
+                        } else {
+                            PysType::Tuple(vec![quick_resolve_type(&s.slice, type_params)])
+                        }
+                    }
+                    "Optional" => PysType::optional(quick_resolve_type(&s.slice, type_params)),
+                    "Literal" => {
+                        let vals: Vec<LiteralValue> = match s.slice.as_ref() {
+                            Expr::Tuple(t) => {
+                                t.elts.iter().filter_map(quick_literal_value).collect()
+                            }
+                            other => quick_literal_value(other).into_iter().collect(),
+                        };
+                        if vals.is_empty() {
+                            PysType::Any
+                        } else {
+                            PysType::Literal(vals)
+                        }
+                    }
                     _ => PysType::Any,
                 }
             } else {

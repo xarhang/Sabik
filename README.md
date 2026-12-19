@@ -21,7 +21,7 @@ In practice, PyStrict does not try to replace `uv`, `PyTorch`, or `FastAPI`, nor
 
 | Category | Existing Tools | Where They Excel | What PyStrict (`pys`) Connects |
 |---|---|---|---|
-| **Type Checkers** | `Pyright`, `Mypy`, `ty` | Large legacy repos, `typeshed`, `ParamSpec`/`Protocol` | Keeps types alive after checking to drive C++20 loops, boundary checks & `@pure` |
+| **Type Checkers** | `Pyright`, `Mypy`, `ty` | Large legacy repos, `typeshed`, `ParamSpec`/`@overload` | Keeps types alive after checking to drive C++20 loops, boundary checks & `@pure` |
 | **Schemas** | `Pydantic v2`, `instructor` | FastAPI integration & rich Python validators | Zero-cost internal calls + `parse_json[T]` + `pys schema` + compilable `interface` loops |
 | **CPU Loops** | `Numba`, `Cython`, `Codon` | Mature NumPy JIT / low-level `.pyx` C extensions | Compiles `interface` & `list[Interface]` loops with CPython BigInt overflow fallback |
 | **Sandboxes** | `Docker`, `E2B` (Firecracker) | Multi-tenant cloud VM isolation | `<5ms` Linux kernel `Landlock` + `Seccomp-BPF` isolation locally with compile-time `@pure` |
@@ -31,14 +31,14 @@ In practice, PyStrict does not try to replace `uv`, `PyTorch`, or `FastAPI`, nor
 
 ## What it does
 
-- **Static checking for `.pys` and `.py` (`pys check`):** Uses `ruff_python_parser` (`Python 3.14` target) to check annotations, variable reassignment, structural `interface` / inline object shapes, `None` and `isinstance()` union narrowing, and `async def`/`await` types. Outputs human-readable diagnostics or JSON (`--json`) with optional in-place fixes (`--fix`) and in-memory checking (`--stdin --as <path>`).
+- **Static checking for `.pys` and `.py` (`pys check`):** Uses `ruff_python_parser` (`Python 3.14` target) to check annotations, variable reassignment, structural `interface` / inline object shapes, `Literal[...]` values, `Generic` / `TypeVar` / PEP 695 `def f[T]` functions, `Protocol` structural conformance, `@dataclass` constructors/inheritance, class methods, `None` and `isinstance()` union narrowing, and `async def`/`await` types. Supports checking directories (`pys check <dir>`) and cross-module local `.pys` stubs. Outputs human-readable diagnostics or JSON (`--json`) with optional in-place fixes (`--fix`) and in-memory checking (`--stdin --as <path>`).
 - **Selective C++20 compilation for numeric loops (`pys run`):** Pure functions containing numeric loops, contiguous typed arrays (`i64_array`, `f64_array`, `memoryview`, NumPy buffers), scalar `interface` or `list[Interface]` parameters, or `par_range` loops are compiled to C++20 shared libraries (`g++` / `clang++` / `zig c++`) and cached per function region under `~/.pys/cache/`. Dynamic Python code and non-loop functions continue running normally on CPython.
 - **Python-compatible math semantics in compiled loops:**
   - Uses `-ffp-contract=off` by default so floating-point arithmetic matches CPython IEEE-754 rounding (`0.1 * 10 + -1 == 0.0`).
   - Matches Python negative floor division and modulo (`-7 // 2 == -4`, `-7 % 2 == 1`) and ties-to-even `round(2.5) == 2`.
   - Checks `int64` arithmetic with `__builtin_*_overflow` and falls back to Python's arbitrary-precision `int` on overflow (including `INT64_MIN // -1` and large left shifts).
   - Translates division by zero, out-of-bounds indexing, and negative bit-shifts into standard Python `ZeroDivisionError`, `IndexError`, and `ValueError` exceptions instead of crashing.
-- **Boundary validation & schema generation:** Statically verified internal `.pys` calls skip redundant runtime type wrappers; untrusted entrypoints and `parse_json[User](raw)` validate against compile-time schema tables (automatically using Rust `serde_json` via `pys_native.json_loads` in `--embedded` mode). `pys schema` exports JSON Schema definitions for `mcp`, `openai`, and `gemini` tool/structured-output formats.
+- **Boundary validation & schema generation:** Statically verified internal `.pys` calls skip redundant runtime type wrappers; untrusted entrypoints and `parse_json[User](raw)` validate against flat AOT-specialized compile-time schema tables (`Literal` emits JSON Schema `"enum"`, and `--embedded` mode streams via Rust `serde_json` / `pys_native.json_loads`). `pys schema` exports JSON Schema definitions for `mcp`, `openai`, and `gemini` tool/structured-output formats.
 - **Static capability annotations & Linux sandbox:** Functions marked `@pure` or `@allow("fs_read")` are checked transitively across the call graph (`E011`). On Linux, `pys run --sandbox` executes code in an isolated child process with scrubbed environment variables, POSIX `rlimit` caps, Landlock filesystem/TCP rules, Seccomp-BPF socket filtering (blocking UDP/TCP/UNIX sockets when `--allow-net` is omitted), and a `ctypes`/`cffi` import audit hook.
 - **Editor & coding-agent tooling:** Includes a stdio LSP server (`pys lsp`), a stdio MCP server (`pys mcp`), AST/signature context slicing (`pys context <file:symbol>`), code inspection (`pys inspect --target py|cpp`), type-directed boundary fuzzing (`pys test --fuzz`), a formatter (`pys fmt`), and a standalone bundler (`pys build`).
 
@@ -51,12 +51,12 @@ Measured on Linux `x86_64` (AVX2) against `CPython 3.14.4` (warm `.pys` cache, 2
 
 | Workload | CPython 3.14.4 | `pys run` (warm cache) | Speedup |
 |---|---:|---:|---:|
-| `sum_sq` (checked `int64` loop) | `143.99 ms` | `1.41 ms` | `102.1x` |
-| `par_sum_sq` (`par_range` multi-thread) | `148.19 ms` | `6.01 ms` | `24.7x` |
-| `dot_f64` (`f64_array` buffer) | `139.12 ms` | `3.14 ms` | `44.3x` |
-| `struct_loop` (`interface Point` loop) | `364.61 ms` | `1.78 ms` | `204.8x` |
+| `sum_sq` (checked `int64` loop) | `124.96 ms` | `0.80 ms` | `156.2x` |
+| `par_sum_sq` (`par_range` multi-thread) | `127.27 ms` | `0.95 ms` | `134.0x` |
+| `dot_f64` (`f64_array` buffer) | `185.22 ms` | `2.63 ms` | `70.4x` |
+| `struct_loop` (`interface Point` loop) | `385.68 ms` | `2.27 ms` | `169.9x` |
 
-Note: These benchmarks measure pure CPU-bound loops where C++20 codegen applies. First-run cold compilation invokes `g++`/`clang++` (~130–280 ms per uncached region). I/O-bound, database, or dynamic Python workloads run at normal CPython speed.
+Note: These benchmarks measure pure CPU-bound loops where C++20 codegen applies. First-run cold compilation invokes `g++`/`clang++` in parallel per uncached region (`1,227 ms` wall time for a 4-region file in `benchmarks/bench_compare.py`). For 10,000 `parse_json[User]` validations, AOT streaming takes `16.69 ms` (`--embedded`) / `23.49 ms` (default). I/O-bound, database, or dynamic Python workloads run at normal CPython speed.
 
 ---
 
@@ -83,12 +83,14 @@ npx skills add xarhang/pystrict
 Common commands:
 
 ```bash
-# Type-check a file
+# Type-check a file or directory
 ./target/release/pys check examples/valid.pys --json
+./target/release/pys check examples/multi_file_app
 ./target/release/pys check examples/type_error.pys --json
 
-# Run .pys or standard .py files
+# Run .pys (including multi-file local .pys imports with C++20 acceleration) or standard .py files
 ./target/release/pys run examples/valid.pys
+./target/release/pys run examples/multi_file_app/main.pys
 ./target/release/pys run examples/hot_loop.pys
 ./target/release/pys run examples/legacy.py
 
@@ -102,8 +104,9 @@ Common commands:
 ./target/release/pys explain examples/hot_loop.pys
 ./target/release/pys inspect examples/hot_loop.pys --target cpp
 
-# Export plain .py and .pyi files
+# Export plain .py and .pyi files (single file or directory)
 ./target/release/pys emit-py examples/valid.pys --out-dir dist/
+./target/release/pys emit-py examples/multi_file_app --out-dir dist/
 
 # Build a self-contained executable (embeds compiled .so regions)
 ./target/release/pys build examples/valid.pys -o ./valid_app

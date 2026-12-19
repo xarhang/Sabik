@@ -1,0 +1,23 @@
+from models import Account, Position, Trade
+from engine import RiskScorer, evaluate_risk, first, par_sum_sq, portfolio_notional
+
+acct: Account = Account("Somsak", 50000.0)
+trade: Trade = parse_json[Trade]('{"symbol": "NVDA", "side": "buy", "qty": 10, "price": 125.5}')
+positions: list[Position] = [
+    {"qty": 10, "price": 125.5, "multiplier": 1},
+    {"qty": 4, "price": 250.0, "multiplier": 2},
+]
+
+notional: float = portfolio_notional(positions)
+risk: float = evaluate_risk(RiskScorer(), notional)
+head_num: int = first([100, 200, 300])
+trade_schema = schema_of[Trade]()
+sq: int = par_sum_sq(20000)
+
+print("OWNER:", acct.owner)
+print("TRADE:", trade["symbol"], trade["side"])
+print("NOTIONAL:", notional)
+print("RISK:", risk)
+print("HEAD:", head_num)
+print("SQ:", sq)
+print("SIDE_ENUM:", trade_schema["properties"]["side"]["enum"])

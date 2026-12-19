@@ -9,7 +9,7 @@ PyStrict (`pys`) is a strict static type checker and hybrid C++20 hot-loop compi
 
 ## `.pys` Language Rules
 1. **Auto-Prelude (no imports required in `.pys`):**
-   `Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `TypedDict`, `i64_array`, `f64_array`, `memoryview`, `bytearray`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
+   `Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `Literal`, `Protocol`, `Generic`, `TypeVar`, `TypedDict`, `i64_array`, `f64_array`, `memoryview`, `bytearray`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
 2. **`interface` Declarations:**
    ```python
    interface User:
@@ -28,7 +28,9 @@ PyStrict (`pys`) is a strict static type checker and hybrid C++20 hot-loop compi
    - Function parameters require annotations (`E003`); missing annotations have `--fix` patches.
    - Reassigning a variable to an incompatible type emits `E002`.
    - `T | None` and unions narrow cleanly inside `if x is not None:`, `if x is None: return ...`, and `if isinstance(x, T):`.
+   - Supports `Literal[...]` (runtime `E009` + JSON Schema `enum`), `TypeVar`/`Generic`/PEP 695 `def f[T]`, `Protocol` structural checks, `@dataclass` constructors/inheritance, and class methods.
    - `async def` returns `Awaitable[T]`; `await x` verifies awaitability and unwraps `T`.
+   - Multi-file local `.pys` imports auto-stage and compile C++20 bridges under `pys run main.pys`.
 5. **Typed Buffers & Boundary Parsing:**
    - `i64_array([...])`, `f64_array([...])`, and 64-bit C-contiguous `memoryview` / NumPy buffers pass zero-copy to native C++20 loops.
    - `parse_json[T](raw)` validates `interface`, `dict[K, V]`, `list[T]`, `T | None`, and primitives (`E009` on mismatch; uses Rust `serde_json` under `--embedded`).
@@ -40,14 +42,14 @@ PyStrict (`pys`) is a strict static type checker and hybrid C++20 hot-loop compi
 
 ## CLI Commands
 - `pys docs [--llm | --llm-full]` — print concise or complete AI-readable docs.
-- `pys check <file> [--json] [--fix] [--stdin --as <path>] [--strict]` — static check / JSON diagnostics / auto-fix / stdin virtual check.
-- `pys run <file> [--strict] [--embedded] [--sandbox --allow-read=... --allow-net]` — hybrid C++20 + CPython runner (with optional embedded PyO3 or Linux kernel sandbox).
+- `pys check <file|dir> [--json] [--fix] [--stdin --as <path>] [--strict]` — static check / JSON diagnostics / auto-fix / stdin virtual check.
+- `pys run <file> [--strict] [--embedded] [--sandbox --allow-read=... --allow-net]` — hybrid C++20 + CPython runner (auto-stages multi-file local `.pys` deps, optional embedded PyO3 or Linux sandbox).
 - `pys test [path] [--json] [--fuzz]` — type-check and run `test_*.pys` / `test_*.py`, or run edge-case fuzzer.
 - `pys explain <file> [--json]` — show execution tiers, inferred effects, and fallback reasons.
 - `pys inspect <file> --target py|cpp` — print generated Python or C++20 code.
 - `pys context <file[:symbol]> [--json]` — extract AST symbol slice, dependency signatures, and caller blast radius.
 - `pys schema <file> --target mcp|openai|gemini` — emit JSON Schemas.
-- `pys emit-py <file> [--out-dir <dir>]` — export standalone `.py` and `.pyi`.
+- `pys emit-py <file|dir> [--out-dir <dir>]` — export standalone `.py` and `.pyi`.
 - `pys fmt <file> [--check]` / `pys add <pkg...>` / `pys build <file> -o <out>` / `pys init [dir]` / `pys mcp` / `pys lsp`.
 
 ## Error Codes

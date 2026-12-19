@@ -58,7 +58,7 @@ You are working with **PyStrict (`pys`)**, a strict-typed Python superset (`.pys
 ## 3. `.pys` Syntax & Auto-Prelude Rules
 
 No `from typing import ...` is required in `.pys`. The built-in prelude provides:
-`Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `TypedDict`, `i64_array`, `f64_array`, `memoryview`, `bytearray`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
+`Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `Literal`, `Protocol`, `Generic`, `TypeVar`, `TypedDict`, `i64_array`, `f64_array`, `memoryview`, `bytearray`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
 
 - **`interface` declarations** (contextual statement keyword; `interface` still works as a regular variable name):
   ```python
@@ -79,7 +79,12 @@ No `from typing import ...` is required in `.pys`. The built-in prelude provides
   - Annotate all function parameters and return types (`E003` otherwise; auto-fixable with `--fix`).
   - Do not reassign variables to incompatible types (`E002`).
   - Narrow unions cleanly with `if x is None: return ...`, `if x is not None:`, and `if isinstance(x, T):`.
+  - Supports `Literal[...]` (checked statically, validated at runtime with `E009`, exported as JSON Schema `"enum"`), `TypeVar("T")` / `Generic` / PEP 695 `def f[T]`, structural `Protocol` matching, `@dataclass` synthesized constructors/inheritance, and class method checking.
   - `async def` functions produce `Awaitable[T]`; `await expr` unwraps `T`.
+- **Multi-file `.pys` projects:**
+  - `pys check <dir>` checks all `.pys` (and strict `.py`) files in a project with cross-module `interface` and `Protocol` stub resolution.
+  - `pys run main.pys` automatically stages and compiles imported local `.pys` modules (including C++20 native bridges) with or without `--embedded`.
+  - `pys emit-py <dir> --out-dir dist/` exports plain `.py` + `.pyi` files across a directory.
 - **Untrusted boundary validation & JSON Schema:**
   ```python
   user: User = parse_json[User](raw_json_str)     # validates recursively (E009 on mismatch)

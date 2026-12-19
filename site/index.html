@@ -260,7 +260,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
               <tr>
                 <td><strong>Type Checkers</strong></td>
                 <td><code>Pyright</code>, <code>Mypy</code>, <code>ty</code></td>
-                <td>Full <code>typeshed</code>, <code>ParamSpec</code>/<code>Protocol</code>, huge legacy repos</td>
+                <td>Full <code>typeshed</code>, <code>ParamSpec</code>/<code>@overload</code>, huge legacy repos</td>
                 <td>Feeds checked types into C++20 codegen, boundary erasure &amp; <code>@pure</code> checks</td>
               </tr>
               <tr>
@@ -406,60 +406,60 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
           <div class="bench-card">
             <div class="bench-card-top">
               <span class="bench-name"><code>sum_sq</code> · checked <code>int64</code> loop</span>
-              <span class="bench-speedup">102.1x faster</span>
+              <span class="bench-speedup">156.2x faster</span>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>CPython 3.14.4</span><span>143.99 ms</span></div>
+              <div class="bench-meta"><span>CPython 3.14.4</span><span>124.96 ms</span></div>
               <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>1.41 ms</span></div>
-              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="1.0"></div></div>
+              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>0.80 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="0.6"></div></div>
             </div>
           </div>
 
           <div class="bench-card">
             <div class="bench-card-top">
               <span class="bench-name"><code>par_sum_sq</code> · <code>par_range</code> multi-thread</span>
-              <span class="bench-speedup">24.7x faster</span>
+              <span class="bench-speedup">134.0x faster</span>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>CPython 3.14.4</span><span>148.19 ms</span></div>
+              <div class="bench-meta"><span>CPython 3.14.4</span><span>127.27 ms</span></div>
               <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>6.01 ms</span></div>
-              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="4.1"></div></div>
+              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>0.95 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="0.7"></div></div>
             </div>
           </div>
 
           <div class="bench-card">
             <div class="bench-card-top">
               <span class="bench-name"><code>dot_f64</code> · <code>f64_array</code> O(1) buffer</span>
-              <span class="bench-speedup">44.3x faster</span>
+              <span class="bench-speedup">70.4x faster</span>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>CPython 3.14.4</span><span>139.12 ms</span></div>
+              <div class="bench-meta"><span>CPython 3.14.4</span><span>185.22 ms</span></div>
               <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>3.14 ms</span></div>
-              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="2.3"></div></div>
+              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>2.63 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="1.4"></div></div>
             </div>
           </div>
 
           <div class="bench-card">
             <div class="bench-card-top">
               <span class="bench-name"><code>struct_loop</code> · <code>interface Point</code> loop</span>
-              <span class="bench-speedup">204.8x faster</span>
+              <span class="bench-speedup">169.9x faster</span>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>CPython 3.14.4</span><span>364.61 ms</span></div>
+              <div class="bench-meta"><span>CPython 3.14.4</span><span>385.68 ms</span></div>
               <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>1.78 ms</span></div>
-              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="0.5"></div></div>
+              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>2.27 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="0.6"></div></div>
             </div>
           </div>
         </div>
@@ -477,27 +477,27 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
             <tbody>
               <tr>
                 <td><code>sum_sq</code> (checked <code>int64</code> loop)</td>
-                <td class="num">143.99 ms</td>
-                <td class="num">1.41 ms</td>
-                <td class="num speed-cell">102.1x</td>
+                <td class="num">124.96 ms</td>
+                <td class="num">0.80 ms</td>
+                <td class="num speed-cell">156.2x</td>
               </tr>
               <tr>
                 <td><code>par_sum_sq</code> (<code>par_range</code> multi-thread)</td>
-                <td class="num">148.19 ms</td>
-                <td class="num">6.01 ms</td>
-                <td class="num speed-cell">24.7x</td>
+                <td class="num">127.27 ms</td>
+                <td class="num">0.95 ms</td>
+                <td class="num speed-cell">134.0x</td>
               </tr>
               <tr>
                 <td><code>dot_f64</code> (<code>f64_array</code> O(1) buffer)</td>
-                <td class="num">139.12 ms</td>
-                <td class="num">3.14 ms</td>
-                <td class="num speed-cell">44.3x</td>
+                <td class="num">185.22 ms</td>
+                <td class="num">2.63 ms</td>
+                <td class="num speed-cell">70.4x</td>
               </tr>
               <tr>
                 <td><code>struct_loop</code> (<code>interface Point</code> loop)</td>
-                <td class="num">364.61 ms</td>
-                <td class="num">1.78 ms</td>
-                <td class="num speed-cell">204.8x</td>
+                <td class="num">385.68 ms</td>
+                <td class="num">2.27 ms</td>
+                <td class="num speed-cell">169.9x</td>
               </tr>
             </tbody>
           </table>
@@ -506,7 +506,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
         <div class="callout reveal">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
           <div>
-            <strong>Scope of benchmarks:</strong> These timings measure CPU-bound typed numeric loops where C++20 compilation applies. First-run cold compilation invokes <code>g++</code> or <code>clang++</code> (~130–280 ms per uncached function region). I/O-bound, database, HTTP, and dynamic Python code run at standard CPython speed (<code>1x</code>).
+            <strong>Scope of benchmarks:</strong> These timings measure CPU-bound typed numeric loops where C++20 compilation applies. First-run cold compilation invokes <code>g++</code> or <code>clang++</code> in parallel per uncached region (<code>1,227 ms</code> wall time for a 4-region file in <code>benchmarks/bench_compare.py</code>). I/O-bound, database, HTTP, and dynamic Python code run at standard CPython speed (<code>1x</code>).
           </div>
         </div>
       </div>
@@ -523,7 +523,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
         <div class="scope-grid reveal">
           <article class="scope-card">
             <h3>Type checker vs. Pyright / Mypy</h3>
-            <p>PyStrict checks single-file and local-stub strict types cleanly, including <code>interface</code>, narrowing, <code>async</code>/<code>await</code>, and capabilities, but does not yet implement full PEP <code>ParamSpec</code>/<code>Protocol</code>/<code>@overload</code> or full <code>typeshed</code> coverage for massive legacy Python repositories.</p>
+            <p>PyStrict checks single-file and multi-file local <code>.pys</code> projects, including <code>interface</code>, <code>Literal</code>, <code>TypeVar</code>/<code>Generic</code>/PEP 695, structural <code>Protocol</code>, <code>@dataclass</code>, narrowing, <code>async</code>/<code>await</code>, and capabilities, but does not yet implement full PEP <code>ParamSpec</code>/<code>@overload</code> or full <code>typeshed</code> coverage for massive legacy Python repositories.</p>
           </article>
           <article class="scope-card">
             <h3>Linux-only kernel sandbox</h3>

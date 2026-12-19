@@ -70,6 +70,10 @@ fn type_to_aot_schema_descriptor(ty: &PysType) -> String {
             let parts: Vec<String> = ts.iter().map(type_to_aot_schema_descriptor).collect();
             format!("(\"union\", ({},))", parts.join(", "))
         }
+        PysType::Literal(vals) => {
+            let parts: Vec<String> = vals.iter().map(|v| v.python_repr()).collect();
+            format!("(\"literal\", ({},))", parts.join(", "))
+        }
         PysType::Object(shape) => format!("(\"obj\", \"{}\")", shape.name),
         _ => "\"any\"".to_string(),
     }
@@ -186,18 +190,23 @@ fn emit_json_schema_literal(shape: &ObjectShape) -> String {
     let mut props = Vec::new();
     let mut required = Vec::new();
     for f in &shape.fields {
-        let jty = match &f.ty {
-            PysType::Int => "\"integer\"".to_string(),
-            PysType::Float => "\"number\"".to_string(),
-            PysType::Bool => "\"boolean\"".to_string(),
-            PysType::Str => "\"string\"".to_string(),
-            PysType::List(_) | PysType::I64Array | PysType::F64Array => "\"array\"".to_string(),
-            PysType::Object(_) | PysType::Dict(_, _) => "\"object\"".to_string(),
-            _ => "\"string\"".to_string(),
+        let mut desc = if let PysType::Literal(vals) = &f.ty {
+            let enums: Vec<String> = vals.iter().map(|v| v.python_repr()).collect();
+            format!("{{\"enum\": [{}]}}", enums.join(", "))
+        } else {
+            let jty = match &f.ty {
+                PysType::Int => "\"integer\"".to_string(),
+                PysType::Float => "\"number\"".to_string(),
+                PysType::Bool => "\"boolean\"".to_string(),
+                PysType::Str => "\"string\"".to_string(),
+                PysType::List(_) | PysType::I64Array | PysType::F64Array => "\"array\"".to_string(),
+                PysType::Object(_) | PysType::Dict(_, _) => "\"object\"".to_string(),
+                _ => "\"string\"".to_string(),
+            };
+            format!("{{\"type\": {}}}", jty)
         };
-        let mut desc = format!("{{\"type\": {}}}", jty);
         if let Some(d) = &f.doc {
-            desc = format!("{{\"type\": {}, \"description\": {:?}}}", jty, d);
+            desc = format!("{}, \"description\": {:?}}}", &desc[..desc.len() - 1], d);
         }
         props.push(format!("{:?}: {}", f.name, desc));
         if !f.has_default && !f.ty.is_optional() {
@@ -244,7 +253,8 @@ pub fn emit_runtime_python(
     header.push_str("from __future__ import annotations\n");
     header.push_str("import array as _pys_array, json as _pys_json, types as _pys_types, typing as _pys_typing\n");
     header.push_str("try:\n    import pys_native as _pys_native_mod\n    _pys_json_loads = _pys_native_mod.json_loads\nexcept ImportError:\n    _pys_json_loads = _pys_json.loads\n");
-    header.push_str("from typing import Any, Callable, Final, Optional, TypedDict, Union\n");
+    header.push_str("from dataclasses import dataclass\n");
+    header.push_str("from typing import Any, Callable, Final, Generic, Literal, Optional, Protocol, TypedDict, TypeVar, Union\n");
     header.push_str("par_range = range\n");
     header.push_str("def i64_array(xs=()): return _pys_array.array('q', xs)\n");
     header.push_str("def f64_array(xs=()): return _pys_array.array('d', xs)\n");
@@ -358,6 +368,11 @@ def _pys_check(val, spec, path="value"):
                 else:
                     _pys_check(v, vs, path)
             return val
+        if tag == "literal":
+            for opt in spec[1]:
+                if type(val) is type(opt) and val == opt:
+                    return val
+            raise TypeError(f"E009 RuntimeValidationError: {path}: value {val!r} not in Literal{spec[1]!r}")
         if tag == "union":
             for opt in spec[1]:
                 try: return _pys_check(val, opt, path)
@@ -407,6 +422,8 @@ def _pys_check(val, spec, path="value"):
         return ("dict", k_spec, v_spec)
     if origin is _pys_typing.Union or origin is _pys_types.UnionType:
         return ("union", tuple(_pys_type_to_spec(a) for a in args))
+    if origin is Literal:
+        return ("literal", args)
     tname = getattr(target, "__name__", str(target))
     if tname in _PYS_SCHEMAS:
         return ("obj", tname)

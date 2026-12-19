@@ -4,10 +4,13 @@ use crate::codegen::compiler::compile_regions_parallel;
 use crate::codegen::cpp_gen::generate_cpp_regions;
 use crate::diagnostics::{CheckReport, Severity};
 use crate::frontend::compile_source;
-use crate::project::config::{discover_project, resolve_python_interpreter};
+use crate::frontend::stubs::StubLoader;
+use crate::ir::hir::HirImport;
+use crate::project::config::{discover_project, resolve_python_interpreter, TargetCpu};
 use crate::source_map::SourceMap;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -52,6 +55,131 @@ pub fn remap_traceback(stderr: &str, temp_path: &str, orig_path: &str, sm: &Sour
         }
     }
     out
+}
+
+/// Recursively compile local imported `.pys` modules (including their C++20 native bridges)
+/// into a temporary staging directory mirroring Python module paths so `pys run main.pys`
+/// supports full multi-file `.pys` projects without requiring `--embedded`.
+fn stage_local_pys_deps(
+    entry_file: &Path,
+    project_root: &Path,
+    target_cpu: TargetCpu,
+    initial_imports: &[HirImport],
+    force_strict: bool,
+) -> Result<Option<PathBuf>> {
+    let entry_dir = entry_file
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let mut visited = HashSet::new();
+    if let Ok(canon) = std::fs::canonicalize(entry_file) {
+        visited.insert(canon);
+    }
+
+    let mut stage_dir: Option<PathBuf> = None;
+    let mut queue: Vec<(PathBuf, String)> = initial_imports
+        .iter()
+        .map(|imp| (entry_dir.clone(), imp.module.clone()))
+        .collect();
+
+    while let Some((cur_dir, mod_name)) = queue.pop() {
+        if mod_name.is_empty() {
+            continue;
+        }
+        let loader = StubLoader::new(cur_dir, project_root.to_path_buf());
+        let Some(dep_path) = loader.find_local_pys_file(&mod_name) else {
+            continue;
+        };
+        let canon = std::fs::canonicalize(&dep_path).unwrap_or_else(|_| dep_path.clone());
+        if !visited.insert(canon) {
+            continue;
+        }
+
+        let dep_src = std::fs::read_to_string(&dep_path)
+            .with_context(|| format!("Failed reading imported module '{}'", dep_path.display()))?;
+        let compiled = compile_source(&dep_path, &dep_src, force_strict);
+        if compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error)
+        {
+            let rep = CheckReport::new(dep_path.display().to_string(), compiled.diagnostics);
+            if let Some(dir) = &stage_dir {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+            anyhow::bail!("{}", rep.format_human(Some(&dep_src)));
+        }
+
+        let dep_hir = compiled.hir.expect("HIR exists for valid dep");
+        let dep_analysis = compiled.analysis.unwrap_or_default();
+        let dep_transformed =
+            emit_runtime_python(&dep_hir, &dep_src, &compiled.lowered_parse_source);
+        let dep_regions = generate_cpp_regions(
+            &dep_hir,
+            &dep_analysis,
+            &dep_src,
+            &compiled.lowered_parse_source,
+        );
+        let dep_pairs = compile_regions_parallel(&dep_regions, target_cpu);
+        let dep_bridge = build_native_bridge(&dep_path.display().to_string(), &dep_pairs);
+        let (mut dep_py, _) =
+            merge_native_bridge_into_python(&dep_hir, &dep_transformed, &dep_bridge);
+        if !dep_py.ends_with('\n') {
+            dep_py.push('\n');
+        }
+
+        let root_stage = match &stage_dir {
+            Some(d) => d.clone(),
+            None => {
+                let seq = EXEC_NONCE.fetch_add(1, Ordering::Relaxed);
+                let d =
+                    std::env::temp_dir().join(format!("pys_deps_{}_{}", std::process::id(), seq));
+                std::fs::create_dir_all(&d)?;
+                stage_dir = Some(d.clone());
+                d
+            }
+        };
+
+        let is_pkg_init = dep_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n == "__init__.pys");
+        let rel_parts: Vec<&str> = mod_name.split('.').collect();
+        let out_file = if is_pkg_init {
+            let mut p = root_stage.clone();
+            for part in &rel_parts {
+                p.push(part);
+                std::fs::create_dir_all(&p)?;
+                let init_py = p.join("__init__.py");
+                if !init_py.exists() {
+                    std::fs::write(&init_py, "")?;
+                }
+            }
+            p.join("__init__.py")
+        } else {
+            let mut p = root_stage.clone();
+            for part in &rel_parts[..rel_parts.len() - 1] {
+                p.push(part);
+                std::fs::create_dir_all(&p)?;
+                let init_py = p.join("__init__.py");
+                if !init_py.exists() {
+                    std::fs::write(&init_py, "")?;
+                }
+            }
+            p.join(format!("{}.py", rel_parts[rel_parts.len() - 1]))
+        };
+        std::fs::write(&out_file, &dep_py)?;
+
+        let next_dir = dep_path
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| PathBuf::from("."));
+        for sub in &dep_hir.imports {
+            queue.push((next_dir.clone(), sub.module.clone()));
+        }
+    }
+
+    Ok(stage_dir)
 }
 
 /// Compile and execute a `.pys` or `.py` file via the discovered `.venv` or system `python3`.
@@ -114,24 +242,57 @@ pub fn execute_file(file: &Path, args: &[String], force_strict: bool) -> Result<
         exec_path = file.to_path_buf();
     }
 
+    let dep_stage_dir = stage_local_pys_deps(
+        file,
+        &project_root,
+        cfg.target_cpu,
+        &hir.imports,
+        force_strict,
+    );
+    let dep_stage_dir = match dep_stage_dir {
+        Ok(d) => d,
+        Err(err) => {
+            return Ok(ExecOutput {
+                exit_code: 1,
+                stdout: String::new(),
+                stderr: err.to_string(),
+            });
+        }
+    };
+
     let mut cmd = Command::new(&python_bin);
     cmd.env("PYTHONUTF8", "1");
     cmd.arg(&exec_path);
     cmd.args(args);
-    if let Some(parent) = file.parent() {
-        let existing_pp = std::env::var("PYTHONPATH").unwrap_or_default();
+    {
         let sep = if cfg!(windows) { ";" } else { ":" };
-        let new_pp = if existing_pp.is_empty() {
-            parent.display().to_string()
-        } else {
-            format!("{}{sep}{}", parent.display(), existing_pp)
-        };
-        cmd.env("PYTHONPATH", new_pp);
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(stage) = &dep_stage_dir {
+            parts.push(stage.display().to_string());
+        }
+        if let Some(parent) = file.parent() {
+            if !parent.as_os_str().is_empty() {
+                parts.push(parent.display().to_string());
+            } else {
+                parts.push(".".to_string());
+            }
+        }
+        let existing_pp = std::env::var("PYTHONPATH").unwrap_or_default();
+        if !existing_pp.is_empty() {
+            parts.push(existing_pp);
+        }
+        if !parts.is_empty() {
+            cmd.env("PYTHONPATH", parts.join(sep));
+        }
     }
 
     let output = cmd
         .output()
         .with_context(|| format!("Failed to execute '{}'", python_bin.display()))?;
+
+    if let Some(stage) = &dep_stage_dir {
+        let _ = std::fs::remove_dir_all(stage);
+    }
 
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let raw_stderr = String::from_utf8_lossy(&output.stderr).to_string();

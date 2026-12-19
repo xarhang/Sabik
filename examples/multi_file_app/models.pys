@@ -1,0 +1,18 @@
+interface Position:
+    qty: int
+    price: float
+    multiplier: int
+
+interface Trade:
+    symbol: str
+    side: Literal["buy", "sell"]
+    qty: int
+    price: float
+
+@dataclass
+class Account:
+    owner: str
+    balance: float
+
+class Scorer(Protocol):
+    def score(self, value: float) -> float: ...

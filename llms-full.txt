@@ -16,7 +16,7 @@ PyStrict (`pys`) is a Rust single-binary CLI, strict static type checker, hybrid
 ## 2. `.pys` Language Syntax & Type System
 
 ### Auto-Imported Prelude (no `from typing import ...` needed in `.pys`)
-`Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `TypedDict`, `i64_array`, `f64_array`, `memoryview`, `bytearray`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
+`Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `Literal`, `Protocol`, `Generic`, `TypeVar`, `TypedDict`, `i64_array`, `f64_array`, `memoryview`, `bytearray`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
 
 ### `interface` Declarations
 ```python
@@ -40,6 +40,16 @@ def format_user(u: { name: str, age: int }) -> str:
 def route(msg: { "from": str, "class": str }) -> str:
     return f"{msg['from']}:{msg['class']}"
 ```
+
+### `Literal`, `Generic` / PEP 695, `Protocol`, `@dataclass`, and Multi-File `.pys`
+- **`Literal[...]`:** Checked statically, validated at runtime (`E009`), and emitted as JSON Schema `"enum"`.
+- **`TypeVar("T")` / `Generic` / PEP 695 `def f[T]`:** Inferred and unified across call sites (including Pass-1 `TypeVar` declarations and cross-module imports).
+- **`Protocol`:** Structural conformance checks verifying required methods and attributes on concrete classes.
+- **`@dataclass` & class methods:** Synthesizes typed constructors, tracks inheritance, and checks instance method signatures.
+- **Multi-file `.pys` projects (`examples/multi_file_app/`):**
+  - `pys check <dir>` checks all `.pys` (and strict `.py`) files with cross-module `interface`/`Protocol` stub resolution.
+  - `pys run main.pys` recursively stages and compiles imported local `.pys` modules (including C++20 native bridges) automatically, with or without `--embedded`.
+  - `pys emit-py <dir> --out-dir <dir>` exports plain `.py` and `.pyi` files across a directory tree.
 
 ### Type Narrowing & `async` / `await`
 ```python
@@ -114,14 +124,14 @@ Semantics preserved identically to CPython:
 
 | Command | Purpose | Key Flags |
 | :--- | :--- | :--- |
-| `pys check <file>` | Static type & capability check | `--json`, `--fix`, `--stdin --as <path>`, `--strict` |
-| `pys run <file>` | Hybrid C++20 + Python run | `--strict`, `--embedded`, `--sandbox` |
+| `pys check <file\|dir>` | Static type & capability check | `--json`, `--fix`, `--stdin --as <path>`, `--strict` |
+| `pys run <file>` | Hybrid C++20 + Python run (auto-stages local `.pys`) | `--strict`, `--embedded`, `--sandbox` |
 | `pys test [target]` | Run `test_*.pys`/`test_*.py` | `--json`, `--fuzz` |
 | `pys explain <file>` | Show execution tiers & effects | `--json` |
 | `pys inspect <file>` | Print emitted Python or C++20 | `--target py\|cpp` |
 | `pys context <file[:sym]>` | Extract minimal AST context slice | `--json` |
 | `pys schema <file>` | Generate tool/output schemas | `--target mcp\|openai\|gemini` |
-| `pys emit-py <file>` | Export plain `.py` + `.pyi` | `--out-dir <dir>` |
+| `pys emit-py <file\|dir>` | Export plain `.py` + `.pyi` | `--out-dir <dir>` |
 | `pys build <file>` | Bundle standalone executable | `-o <out>`, `--target-cpu portable\|native` |
 | `pys fmt <file>` | Format `.pys` / `.py` | `--check` |
 | `pys add <pkgs...>` | Install packages into `.venv` | — |

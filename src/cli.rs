@@ -19,7 +19,7 @@ use crate::runtime::sandbox::{execute_in_sandbox, SandboxPolicy};
 use crate::{LLMS_FULL_SPEC, LLMS_SPEC};
 use clap::{Parser, Subcommand};
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 #[derive(Parser, Debug)]
@@ -195,9 +195,63 @@ pub fn run_cli() -> ExitCode {
                 (p, buf)
             } else {
                 let Some(path) = file else {
-                    eprintln!("error: provide a <file> or pass --stdin --as <path>");
+                    eprintln!("error: provide a <file> or <dir>, or pass --stdin --as <path>");
                     return ExitCode::from(2);
                 };
+                if path.is_dir() {
+                    let mut files = Vec::new();
+                    collect_project_sources(&path, strict, &mut files);
+                    files.sort();
+                    let mut reports = Vec::new();
+                    let mut total_errors = 0usize;
+                    for fp in &files {
+                        let Ok(src) = std::fs::read_to_string(fp) else {
+                            continue;
+                        };
+                        let mut compiled = compile_source(fp, &src, strict);
+                        let mut active_src = src;
+                        if fix {
+                            let (patched, count) =
+                                apply_fix_patches(&active_src, &compiled.diagnostics);
+                            if count > 0 && std::fs::write(fp, &patched).is_ok() {
+                                active_src = patched;
+                                compiled = compile_source(fp, &active_src, strict);
+                            }
+                        }
+                        let rep = CheckReport::new(fp.display().to_string(), compiled.diagnostics);
+                        total_errors += rep
+                            .diagnostics
+                            .iter()
+                            .filter(|d| d.severity == Severity::Error)
+                            .count();
+                        if !json {
+                            print!("{}", rep.format_human(Some(&active_src)));
+                            if !rep.has_errors() {
+                                println!();
+                            }
+                        }
+                        reports.push(rep);
+                    }
+                    if json {
+                        let status = if total_errors > 0 { "error" } else { "ok" };
+                        let payload = serde_json::json!({
+                            "status": status,
+                            "directory": path.display().to_string(),
+                            "files_checked": files.len(),
+                            "total_errors": total_errors,
+                            "files": reports,
+                        });
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&payload).unwrap_or_default()
+                        );
+                    }
+                    return if total_errors > 0 {
+                        ExitCode::from(1)
+                    } else {
+                        ExitCode::SUCCESS
+                    };
+                }
                 match std::fs::read_to_string(&path) {
                     Ok(s) => (path, s),
                     Err(e) => {
@@ -513,6 +567,60 @@ pub fn run_cli() -> ExitCode {
         }
 
         Commands::EmitPy { file, out_dir } => {
+            if file.is_dir() {
+                let mut pys_files = Vec::new();
+                collect_pys_only(&file, &mut pys_files);
+                pys_files.sort();
+                let dest_root = out_dir.unwrap_or_else(|| file.clone());
+                let mut had_err = false;
+                for fp in &pys_files {
+                    let Ok(source) = std::fs::read_to_string(fp) else {
+                        eprintln!("error: cannot read '{}'", fp.display());
+                        return ExitCode::from(2);
+                    };
+                    let compiled = compile_source(fp, &source, false);
+                    if compiled
+                        .diagnostics
+                        .iter()
+                        .any(|d| d.severity == Severity::Error)
+                    {
+                        let rep = CheckReport::new(fp.display().to_string(), compiled.diagnostics);
+                        eprintln!("{}", rep.format_human(Some(&source)));
+                        had_err = true;
+                        continue;
+                    }
+                    let hir = compiled.hir.expect("HIR must exist");
+                    let pkg = emit_distributable_py_and_pyi(
+                        &hir,
+                        &source,
+                        &compiled.lowered_parse_source,
+                    );
+                    let rel = fp.strip_prefix(&file).unwrap_or(fp);
+                    let out_base = dest_root.join(rel);
+                    let py_out = out_base.with_extension("py");
+                    let pyi_out = out_base.with_extension("pyi");
+                    if let Some(parent) = py_out.parent() {
+                        if let Err(e) = std::fs::create_dir_all(parent) {
+                            eprintln!("error: failed creating output directory: {e}");
+                            return ExitCode::from(2);
+                        }
+                    }
+                    if let Err(e) = std::fs::write(&py_out, &pkg.py_source) {
+                        eprintln!("error: failed writing '{}': {e}", py_out.display());
+                        return ExitCode::from(2);
+                    }
+                    if let Err(e) = std::fs::write(&pyi_out, &pkg.pyi_stub) {
+                        eprintln!("error: failed writing '{}': {e}", pyi_out.display());
+                        return ExitCode::from(2);
+                    }
+                    println!("emitted: {}, {}", py_out.display(), pyi_out.display());
+                }
+                return if had_err {
+                    ExitCode::from(1)
+                } else {
+                    ExitCode::SUCCESS
+                };
+            }
             let source = match std::fs::read_to_string(&file) {
                 Ok(s) => s,
                 Err(e) => {
@@ -657,5 +765,66 @@ pub fn run_cli() -> ExitCode {
                 ExitCode::from(2)
             }
         },
+    }
+}
+
+fn should_skip_dir(name: &str) -> bool {
+    matches!(
+        name,
+        ".git" | ".venv" | "target" | "__pycache__" | "node_modules" | ".pys"
+    )
+}
+
+fn collect_project_sources(dir: &Path, include_all_py: bool, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            let skip = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(should_skip_dir);
+            if !skip {
+                collect_project_sources(&p, include_all_py, out);
+            }
+        } else if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+            if ext.eq_ignore_ascii_case("pys") {
+                out.push(p);
+            } else if ext.eq_ignore_ascii_case("py") {
+                if include_all_py {
+                    out.push(p);
+                } else if let Ok(src) = std::fs::read_to_string(&p) {
+                    if crate::project::config::has_strict_pragma(&src) {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn collect_pys_only(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            let skip = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(should_skip_dir);
+            if !skip {
+                collect_pys_only(&p, out);
+            }
+        } else if p
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("pys"))
+        {
+            out.push(p);
+        }
     }
 }

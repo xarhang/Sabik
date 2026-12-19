@@ -43,7 +43,7 @@ def route(msg: { "from": str, "class": str }) -> str:
 ## 3. Built-in Prelude & Strict Rules
 
 In `.pys` files, common typing names are available automatically without `from typing import ...`:
-- `Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`
+- `Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `Literal`, `Protocol`, `Generic`, `TypeVar`, `TypedDict`
 - `i64_array`, `f64_array` (typed contiguous numeric arrays)
 - `par_range` (parallel integer range for pure loops)
 - `parse_json`, `schema_of`
@@ -52,7 +52,17 @@ Strict checking rules:
 - All function parameters and return types must be annotated (or explicitly `Any`). Missing annotations emit `E003` with a deterministic `FixPatch`.
 - Reassigning a variable to an incompatible type emits `E002`.
 - Union narrowing is tracked for `if x is not None:` / `if x is None:` and `isinstance(x, T)` branches.
+- `Literal[...]` restricts values to specific constants statically, validates at runtime (`E009`), and emits JSON Schema `"enum"` lists.
+- `TypeVar("T")`, `Generic`, and PEP 695 type parameters (`def first[T](xs: list[T]) -> T`) infer and unify across call sites.
+- `Protocol` classes are checked structurally against matching concrete classes and methods.
+- `@dataclass` classes synthesize typed constructors, preserve inheritance, and check instance methods.
 - `async def` functions return `Awaitable[T]`, and `await expr` checks that `expr` is awaitable and unwraps `T`.
+
+### Multi-File `.pys` Projects
+Local `.pys` modules can import `interface`, `Protocol`, `@dataclass`, and typed functions across files (see `examples/multi_file_app/`):
+- `pys check examples/multi_file_app` checks every module in the directory with cross-module stub resolution.
+- `pys run examples/multi_file_app/main.pys` recursively stages and compiles imported local `.pys` modules (including C++20 native bridges) automatically, with or without `--embedded`.
+- `pys emit-py examples/multi_file_app --out-dir dist/` exports standard `.py` and `.pyi` files for the directory.
 
 ---
 

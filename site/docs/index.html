@@ -101,7 +101,7 @@ pys --help</code></pre>
         <p><code>.pys</code> files enable strict static checking and ergonomic structural types by default. Standard <code>.py</code> files run with full legacy compatibility and can opt into strict mode with <code># pys: strict</code> on line 1 or <code>--strict</code>.</p>
 
         <h3>Auto-Imported Prelude (no imports required in <code>.pys</code>)</h3>
-        <p><code>Any</code>, <code>Optional</code>, <code>Union</code>, <code>Callable</code>, <code>Final</code>, <code>Awaitable</code>, <code>TypedDict</code>, <code>i64_array</code>, <code>f64_array</code>, <code>memoryview</code>, <code>bytearray</code>, <code>par_range</code>, <code>parse_json</code>, <code>schema_of</code>, <code>@pure</code>, <code>@allow</code>, <code>@fast_math</code>.</p>
+        <p><code>Any</code>, <code>Optional</code>, <code>Union</code>, <code>Callable</code>, <code>Final</code>, <code>Awaitable</code>, <code>Literal</code>, <code>Protocol</code>, <code>Generic</code>, <code>TypeVar</code>, <code>TypedDict</code>, <code>i64_array</code>, <code>f64_array</code>, <code>memoryview</code>, <code>bytearray</code>, <code>par_range</code>, <code>parse_json</code>, <code>schema_of</code>, <code>@pure</code>, <code>@allow</code>, <code>@fast_math</code>.</p>
 
         <h3><code>interface</code> &amp; Inline Object Types</h3>
         <pre data-lang="pys" data-title="interfaces.pys" data-lines="true" data-copy><code>interface User:
@@ -119,6 +119,9 @@ def route(msg: { "from": str, "class": str }) -&gt; str:
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
           <div><code>interface</code> is a contextual statement keyword lowered with 0-byte offset shift, so using <code>interface</code> as a regular variable name (<code>interface: str = "eth0"</code>) remains valid.</div>
         </div>
+
+        <h3>Generics, <code>Literal</code>, <code>Protocol</code> &amp; <code>@dataclass</code></h3>
+        <p>PyStrict supports <code>Literal[...]</code> values (static checks, runtime <span class="err-code">E009</span>, and JSON Schema <code>"enum"</code> export), <code>TypeVar("T")</code> / <code>Generic</code> / PEP 695 <code>def f[T]</code> unification, structural <code>Protocol</code> conformance, <code>@dataclass</code> constructors/inheritance, and class method checking. Multi-file local <code>.pys</code> projects (<code>examples/multi_file_app/</code>) resolve cross-module stubs and auto-stage C++20 native bridges on <code>pys run main.pys</code>.</p>
 
         <h3>Narrowing, <code>async</code>/<code>await</code>, and <code>parse_json[T]</code></h3>
         <pre data-lang="pys" data-title="narrowing_and_json.pys" data-lines="true" data-copy><code>def describe(v: int | str | None) -&gt; str:
@@ -172,14 +175,14 @@ def read_file(path: str) -&gt; str:
               </tr>
             </thead>
             <tbody>
-              <tr><td><code>pys check &lt;file&gt;</code></td><td>Static type &amp; effect check</td><td><code>--json</code>, <code>--fix</code>, <code>--stdin --as &lt;path&gt;</code>, <code>--strict</code></td></tr>
-              <tr><td><code>pys run &lt;file&gt;</code></td><td>Hybrid C++20 + CPython run</td><td><code>--strict</code>, <code>--embedded</code>, <code>--sandbox</code>, <code>--allow-*</code></td></tr>
+              <tr><td><code>pys check &lt;file|dir&gt;</code></td><td>Static type &amp; effect check</td><td><code>--json</code>, <code>--fix</code>, <code>--stdin --as &lt;path&gt;</code>, <code>--strict</code></td></tr>
+              <tr><td><code>pys run &lt;file&gt;</code></td><td>Hybrid C++20 + CPython run (multi-file <code>.pys</code>)</td><td><code>--strict</code>, <code>--embedded</code>, <code>--sandbox</code>, <code>--allow-*</code></td></tr>
               <tr><td><code>pys test [target]</code></td><td>Run contract tests</td><td><code>--json</code>, <code>--fuzz</code></td></tr>
               <tr><td><code>pys explain &lt;file&gt;</code></td><td>Show tiers, effects &amp; fallbacks</td><td><code>--json</code></td></tr>
               <tr><td><code>pys inspect &lt;file&gt;</code></td><td>Print generated Python or C++20</td><td><code>--target py|cpp</code></td></tr>
               <tr><td><code>pys context &lt;file[:sym]&gt;</code></td><td>Minimal AST symbol context slice</td><td><code>--json</code></td></tr>
               <tr><td><code>pys schema &lt;file&gt;</code></td><td>Generate tool JSON Schemas</td><td><code>--target mcp|openai|gemini</code></td></tr>
-              <tr><td><code>pys emit-py &lt;file&gt;</code></td><td>Export standalone <code>.py</code> + <code>.pyi</code></td><td><code>--out-dir &lt;dir&gt;</code></td></tr>
+              <tr><td><code>pys emit-py &lt;file|dir&gt;</code></td><td>Export standalone <code>.py</code> + <code>.pyi</code></td><td><code>--out-dir &lt;dir&gt;</code></td></tr>
               <tr><td><code>pys build &lt;file&gt;</code></td><td>Bundle standalone executable</td><td><code>-o &lt;out&gt;</code>, <code>--target-cpu portable|native</code></td></tr>
               <tr><td><code>pys fmt &lt;file&gt;</code></td><td>Format <code>.pys</code> / <code>.py</code></td><td><code>--check</code></td></tr>
               <tr><td><code>pys add &lt;pkgs...&gt;</code></td><td>Install packages into <code>.venv</code></td><td>uses <code>uv</code> or <code>pip</code></td></tr>

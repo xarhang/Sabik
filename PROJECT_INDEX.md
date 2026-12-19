@@ -200,7 +200,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `tests/phase4_core_soundness.rs` | P4 | `verified` | 441 | `c05785952d46` | 8 Layer 1–3 soundness & C++20 tests: `Final`/definite-return, stdlib stubs, `assert`/compound narrowing, `match` exhaustiveness, `VarTuple`/`Callable`/unpacking, zero-bypass `effects`/`par_range`, C++20 `break`/`continue`/ternary/chained cmp/`for x in arr:`/extended `math.*` |
 | `tests/phase4_tooling_sandbox.rs` | P4 | `verified` | 300 | `bb03818249c5` | 6 Layer 4–5 tooling tests: SARIF/cache roundtrip, parallel `check --format sarif`/`audit`/`migrate`, MCP batch, differential fuzzer, rich LSP (`hover`/`documentSymbol`/`signatureHelp`/`rename`), idempotent `fmt` |
 | `tests/phase5_ecosystem_typing.rs` | P4 | `verified` | 363 | `6320c739a545` | 9 tests: PEP 561 `.venv` `-stubs`/`py.typed` (Unix/Win) + cache, `@overload` (fn/method/cross-mod), `Self`, `TypeGuard`/`TypeIs`, `ParamSpec`/`Concatenate`, `TypedDict(total=False)`, prelude runtime, stdlib multi-file dogfood |
-| `tests/phase5_fastcall_sandbox.rs` | P4 | `verified` | 207 | `436ddb65ad86` | 3/4 tests (4 on Windows): `Py_buffer` `METH_FASTCALL` parity & error guards, `-Wall -Wextra -Werror` shim compile check, cross-OS sandbox net/write block, Windows Job Object timeout |
+| `tests/phase5_fastcall_sandbox.rs` | P4 | `verified` | 220 | `7ea8f7aa01c7` | 3/4 tests (4 on Windows): `Py_buffer` `METH_FASTCALL` parity & error guards, per-region `-Wall -Wextra -Werror` shim compile check, cross-OS sandbox net/write block, Windows Job Object timeout |
 
 ---
 

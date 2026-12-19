@@ -124,28 +124,41 @@ fn fastcall_shim_is_emitted_for_buffers_and_compiles_warning_free() {
     assert!(cpp.contains("PyObject_GetBuffer"), "buffer shim missing");
     assert!(cpp.contains("METH_FASTCALL"));
 
-    let cpp_path = dir.join("region.cpp");
-    std::fs::write(&cpp_path, &cpp).unwrap();
     let cxx = sabik::codegen::compiler::detect_cxx().unwrap();
-    let st = Command::new(&cxx.program)
-        .args(&cxx.extra_args)
-        .args([
-            "-std=c++20",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-fsyntax-only",
-            "-fPIC",
-            "-DSABIK_HAS_PYTHON_H",
-        ])
-        .arg(format!("-I{}", inc.display()))
-        .arg(&cpp_path)
-        .output()
-        .unwrap();
+    let mut regions_checked = 0usize;
+    for (idx, chunk) in cpp.split("// === Region:").enumerate() {
+        let trimmed = chunk.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let body = format!("// === Region: {trimmed}\n");
+        let cpp_path = dir.join(format!("region_{idx}.cpp"));
+        std::fs::write(&cpp_path, &body).unwrap();
+        let st = Command::new(&cxx.program)
+            .args(&cxx.extra_args)
+            .args([
+                "-std=c++20",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-fsyntax-only",
+                "-fPIC",
+                "-DSABIK_HAS_PYTHON_H",
+            ])
+            .arg(format!("-I{}", inc.display()))
+            .arg(&cpp_path)
+            .output()
+            .unwrap();
+        assert!(
+            st.status.success(),
+            "region {idx} shim must compile with -Wall -Wextra -Werror:\n{}",
+            String::from_utf8_lossy(&st.stderr)
+        );
+        regions_checked += 1;
+    }
     assert!(
-        st.status.success(),
-        "shim must compile with -Wall -Wextra -Werror:\n{}",
-        String::from_utf8_lossy(&st.stderr)
+        regions_checked >= 2,
+        "expected >= 2 generated C++20 regions"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

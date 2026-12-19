@@ -128,6 +128,10 @@ pub enum PysType {
     NewType(String, Box<PysType>),
     Module(String),
     TypeVar(String),
+    SelfType,
+    ParamSpec(String),
+    TypeGuard(Box<PysType>),
+    TypeIs(Box<PysType>),
 }
 
 impl PysType {
@@ -217,6 +221,8 @@ impl PysType {
                 PysType::union(ts.iter().map(|t| t.substitute(bindings)).collect())
             }
             PysType::Awaitable(a) => PysType::Awaitable(Box::new(a.substitute(bindings))),
+            PysType::TypeGuard(a) => PysType::TypeGuard(Box::new(a.substitute(bindings))),
+            PysType::TypeIs(a) => PysType::TypeIs(Box::new(a.substitute(bindings))),
             PysType::Callable { params, ret } => PysType::Callable {
                 params: params.iter().map(|p| p.substitute(bindings)).collect(),
                 ret: Box::new(ret.substitute(bindings)),
@@ -273,9 +279,12 @@ impl PysType {
     pub fn contains_type_var(&self) -> bool {
         match self {
             PysType::TypeVar(_) => true,
-            PysType::List(t) | PysType::Set(t) | PysType::VarTuple(t) | PysType::Awaitable(t) => {
-                t.contains_type_var()
-            }
+            PysType::List(t)
+            | PysType::Set(t)
+            | PysType::VarTuple(t)
+            | PysType::Awaitable(t)
+            | PysType::TypeGuard(t)
+            | PysType::TypeIs(t) => t.contains_type_var(),
             PysType::Dict(k, v) => k.contains_type_var() || v.contains_type_var(),
             PysType::Tuple(ts) | PysType::Union(ts) => ts.iter().any(|t| t.contains_type_var()),
             PysType::Callable { params, ret } => {
@@ -302,10 +311,23 @@ impl PysType {
         if matches!(self, PysType::Int) && matches!(expected, PysType::Float) {
             return true;
         }
-        if let PysType::TypeVar(_) = expected {
+        if matches!(
+            expected,
+            PysType::TypeVar(_) | PysType::ParamSpec(_) | PysType::SelfType
+        ) || matches!(
+            self,
+            PysType::TypeVar(_) | PysType::ParamSpec(_) | PysType::SelfType
+        ) {
             return true;
         }
-        if let PysType::TypeVar(_) = self {
+        if matches!(self, PysType::TypeGuard(_) | PysType::TypeIs(_))
+            && matches!(expected, PysType::Bool)
+        {
+            return true;
+        }
+        if matches!(self, PysType::Bool)
+            && matches!(expected, PysType::TypeGuard(_) | PysType::TypeIs(_))
+        {
             return true;
         }
         if let PysType::Union(exp_items) = expected {
@@ -432,6 +454,12 @@ impl PysType {
             PysType::NewType(name, _) => name.clone(),
             PysType::Module(_) => "Any".to_string(),
             PysType::TypeVar(name) => name.clone(),
+            PysType::SelfType => "Self".to_string(),
+            PysType::ParamSpec(name) => name.clone(),
+            PysType::TypeGuard(inner) => {
+                format!("TypeGuard[{}]", inner.canonical_python_annotation())
+            }
+            PysType::TypeIs(inner) => format!("TypeIs[{}]", inner.canonical_python_annotation()),
         }
     }
 }
@@ -474,6 +502,8 @@ pub struct TypeEnv {
     pub dataclasses: BTreeMap<String, ObjectShape>,
     pub type_aliases: BTreeMap<String, PysType>,
     pub enums: BTreeMap<String, PysType>,
+    pub overloads: HashMap<String, Vec<FunctionSig>>,
+    pub class_method_overloads: HashMap<(String, String), Vec<FunctionSig>>,
 }
 
 impl TypeEnv {
@@ -560,6 +590,14 @@ impl TypeEnv {
             "Protocol",
             "Generic",
             "TypeVar",
+            "ParamSpec",
+            "Concatenate",
+            "Required",
+            "NotRequired",
+            "Self",
+            "TypeGuard",
+            "TypeIs",
+            "overload",
             "NewType",
             "Enum",
             "StrEnum",
@@ -600,6 +638,8 @@ impl TypeEnv {
             dataclasses: BTreeMap::new(),
             type_aliases: BTreeMap::new(),
             enums: BTreeMap::new(),
+            overloads: HashMap::new(),
+            class_method_overloads: HashMap::new(),
         }
     }
 

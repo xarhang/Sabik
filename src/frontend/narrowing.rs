@@ -91,6 +91,36 @@ pub fn extract_narrowing(expr: &Expr, env: &TypeEnv) -> NarrowingFacts {
             }
         }
         Expr::Call(c) => {
+            if let Expr::Name(callee) = c.func.as_ref() {
+                let cname = callee.id.as_str();
+                if cname != "isinstance" && !c.arguments.args.is_empty() {
+                    if let (Some(sig), Expr::Name(var_n)) =
+                        (env.functions.get(cname), &c.arguments.args[0])
+                    {
+                        let vname = var_n.id.as_str();
+                        if let Some(binding) = env.lookup(vname) {
+                            match &sig.return_type {
+                                PysType::TypeGuard(target) => {
+                                    return NarrowingFacts {
+                                        when_true: vec![(vname.to_string(), (**target).clone())],
+                                        when_false: vec![],
+                                    };
+                                }
+                                PysType::TypeIs(target) => {
+                                    return NarrowingFacts {
+                                        when_true: vec![(vname.to_string(), (**target).clone())],
+                                        when_false: vec![(
+                                            vname.to_string(),
+                                            binding.ty.subtract(target),
+                                        )],
+                                    };
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
             let is_isinstance =
                 matches!(c.func.as_ref(), Expr::Name(n) if n.id.as_str() == "isinstance");
             if !is_isinstance || c.arguments.args.len() != 2 {

@@ -24,7 +24,18 @@ pub struct ModuleExportStub {
     pub type_aliases: BTreeMap<String, PysType>,
     pub enums: BTreeMap<String, PysType>,
     pub function_effects: BTreeMap<String, BTreeSet<String>>,
+    pub overloads: BTreeMap<String, Vec<FunctionSig>>,
 }
+
+static STUB_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<HashMap<(PathBuf, u128), ModuleExportStub>>,
+> = std::sync::OnceLock::new();
+
+fn stub_cache() -> &'static std::sync::Mutex<HashMap<(PathBuf, u128), ModuleExportStub>> {
+    STUB_CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+const MAX_SITE_STUB_BYTES: u64 = 512 * 1024;
 
 /// On-demand `.pys` / `.py` / `.pyi` & `.venv` site-packages signature resolver.
 #[derive(Debug, Clone)]
@@ -79,10 +90,8 @@ impl StubLoader {
             return None;
         }
 
-        let mut search_roots = vec![self.current_dir.clone(), self.project_root.clone()];
-        search_roots.extend(self.site_packages.iter().cloned());
-
-        for root in search_roots {
+        let local_roots = [self.current_dir.clone(), self.project_root.clone()];
+        for root in local_roots {
             for ext in ["pys", "pyi", "py"] {
                 let candidate = root.join(format!("{rel_path}.{ext}"));
                 if candidate.is_file() {
@@ -94,7 +103,66 @@ impl StubLoader {
                 }
             }
         }
-        None
+
+        // PEP 561 precedence for `.venv` / `site-packages`:
+        // 1. `<site>/<pkg>-stubs/<sub_or___init__>.pyi`
+        // 2. `<site>/<pkg>/<sub_or___init__>.pyi` (or `<site>/<rel>.pyi`)
+        // 3. `<site>/<pkg>/<sub_or___init__>.py` when `<pkg>/py.typed` exists
+        // 4. Fallback untyped `<site>/<rel>.py` / `<site>/<rel>/__init__.py`
+        let (top_pkg, sub_rel) = match module_name.split_once('.') {
+            Some((p, rest)) => (p, Some(rest.replace('.', "/"))),
+            None => (module_name, None),
+        };
+        let mut fallback_untyped: Option<PathBuf> = None;
+        for site in &self.site_packages {
+            // 1. `<pkg>-stubs` package
+            let stubs_dir = site.join(format!("{top_pkg}-stubs"));
+            if stubs_dir.is_dir() {
+                if let Some(ref sub) = sub_rel {
+                    let c1 = stubs_dir.join(format!("{sub}.pyi"));
+                    if c1.is_file() {
+                        return Some(c1);
+                    }
+                    let c2 = stubs_dir.join(sub).join("__init__.pyi");
+                    if c2.is_file() {
+                        return Some(c2);
+                    }
+                } else {
+                    let c = stubs_dir.join("__init__.pyi");
+                    if c.is_file() {
+                        return Some(c);
+                    }
+                }
+            }
+            // 2. Inline `.pyi` inside `site-packages`
+            let c_pyi = site.join(format!("{rel_path}.pyi"));
+            if c_pyi.is_file() {
+                return Some(c_pyi);
+            }
+            let p_pyi = site.join(&rel_path).join("__init__.pyi");
+            if p_pyi.is_file() {
+                return Some(p_pyi);
+            }
+            // 3. `.py` inside a `py.typed` package
+            let has_py_typed = site.join(top_pkg).join("py.typed").is_file();
+            let c_py = site.join(format!("{rel_path}.py"));
+            let p_py = site.join(&rel_path).join("__init__.py");
+            if has_py_typed {
+                if c_py.is_file() {
+                    return Some(c_py);
+                }
+                if p_py.is_file() {
+                    return Some(p_py);
+                }
+            } else if fallback_untyped.is_none() {
+                if c_py.is_file() {
+                    fallback_untyped = Some(c_py);
+                } else if p_py.is_file() {
+                    fallback_untyped = Some(p_py);
+                }
+            }
+        }
+        fallback_untyped
     }
 
     /// Resolve a local workspace module (ignoring `.venv` site-packages) for multi-file `.pys` execution.
@@ -173,6 +241,24 @@ impl StubLoader {
     ) -> Option<ModuleExportStub> {
         const MAX_STUB_IMPORT_DEPTH: usize = 4;
         let path = self.find_module_file_with_level(module_name, level)?;
+        let is_site_pkg = self.site_packages.iter().any(|sp| path.starts_with(sp));
+        if let Ok(meta) = std::fs::metadata(&path) {
+            if is_site_pkg && meta.len() > MAX_SITE_STUB_BYTES {
+                return None;
+            }
+            let mtime_ns = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let canon = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+            if let Ok(guard) = stub_cache().lock() {
+                if let Some(cached) = guard.get(&(canon, mtime_ns)) {
+                    return Some(cached.clone());
+                }
+            }
+        }
         if depth > MAX_STUB_IMPORT_DEPTH || !visited.insert(path.clone()) {
             return None;
         }
@@ -253,6 +339,10 @@ impl StubLoader {
                                 let nt = PysType::NewType(n.id.to_string(), Box::new(base));
                                 sig_buf.push_str(&format!("newtype {}={};", n.id, nt));
                                 stub.type_aliases.insert(n.id.to_string(), nt);
+                            } else if matches!(call.func.as_ref(), Expr::Name(fn_n) if fn_n.id.as_str() == "ParamSpec")
+                            {
+                                stub.type_aliases
+                                    .insert(n.id.to_string(), PysType::ParamSpec(n.id.to_string()));
                             }
                         }
                     }
@@ -268,14 +358,26 @@ impl StubLoader {
                                     ruff_python_ast::TypeParam::TypeVar(tv) => {
                                         Some(tv.name.to_string())
                                     }
+                                    ruff_python_ast::TypeParam::ParamSpec(ps) => {
+                                        Some(ps.name.to_string())
+                                    }
                                     _ => None,
                                 })
                                 .collect()
                         })
                         .unwrap_or_default();
+                    let is_overload = is_overload_decorator(&f.decorator_list);
                     let sig = extract_fn_sig(f, &type_params);
-                    sig_buf.push_str(&format!("def {}->{};", f.name, sig.return_type));
-                    stub.functions.insert(f.name.to_string(), sig);
+                    if is_overload {
+                        sig_buf.push_str(&format!("overload {}->{};", f.name, sig.return_type));
+                        stub.overloads
+                            .entry(f.name.to_string())
+                            .or_default()
+                            .push(sig);
+                    } else {
+                        sig_buf.push_str(&format!("def {}->{};", f.name, sig.return_type));
+                        stub.functions.insert(f.name.to_string(), sig);
+                    }
                 }
                 Stmt::ClassDef(c) => {
                     let start = usize::from(c.range().start()) as u32;
@@ -315,15 +417,28 @@ impl StubLoader {
                         attrs.insert("name".to_string(), PysType::Str);
                         attrs.insert("value".to_string(), val_ty.clone());
                     }
+                    let is_typed_dict_total_false = c.arguments.as_ref().is_some_and(|args| {
+                        args.keywords.iter().any(|kw| {
+                            kw.arg.as_deref() == Some("total")
+                                && matches!(
+                                    &kw.value,
+                                    Expr::BooleanLiteral(b) if !b.value
+                                )
+                        })
+                    });
                     for body_stmt in &c.body {
                         match body_stmt {
                             Stmt::AnnAssign(aa) => {
                                 if let Expr::Name(n) = aa.target.as_ref() {
-                                    let ty = quick_resolve_type(&aa.annotation, &[]);
+                                    let (ty, has_default) = unwrap_required_not_required(
+                                        &aa.annotation,
+                                        aa.value.is_some() || is_typed_dict_total_false,
+                                        &[],
+                                    );
                                     fields.push(FieldSig {
                                         name: n.id.to_string(),
                                         ty: ty.clone(),
-                                        has_default: aa.value.is_some(),
+                                        has_default,
                                         doc: None,
                                     });
                                     attrs.insert(n.id.to_string(), ty);
@@ -487,9 +602,29 @@ impl StubLoader {
         for v in stub.variables.values_mut() {
             *v = resolve_intra_stub_type(v, &ifaces, &protos);
         }
+        for ovs in stub.overloads.values_mut() {
+            for f in ovs.iter_mut() {
+                for p in &mut f.params {
+                    p.ty = resolve_intra_stub_type(&p.ty, &ifaces, &protos);
+                }
+                f.return_type = resolve_intra_stub_type(&f.return_type, &ifaces, &protos);
+            }
+        }
 
         visited.remove(&stub.path);
         stub.sig_sha256 = sha256_hex(sig_buf.as_bytes());
+        if let Ok(meta) = std::fs::metadata(&stub.path) {
+            let mtime_ns = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let canon = std::fs::canonicalize(&stub.path).unwrap_or_else(|_| stub.path.clone());
+            if let Ok(mut guard) = stub_cache().lock() {
+                guard.insert((canon, mtime_ns), stub.clone());
+            }
+        }
         Some(stub)
     }
 
@@ -640,6 +775,7 @@ fn quick_resolve_type(expr: &Expr, type_params: &[String]) -> PysType {
                 "i64_array" => PysType::I64Array,
                 "f64_array" => PysType::F64Array,
                 "Any" => PysType::Any,
+                "Self" => PysType::SelfType,
                 other => PysType::Class(other.to_string()),
             }
         }
@@ -651,6 +787,13 @@ fn quick_resolve_type(expr: &Expr, type_params: &[String]) -> PysType {
         Expr::Subscript(s) => {
             if let Expr::Name(base) = s.value.as_ref() {
                 match base.id.as_str() {
+                    "Required" | "NotRequired" => quick_resolve_type(&s.slice, type_params),
+                    "TypeGuard" => {
+                        PysType::TypeGuard(Box::new(quick_resolve_type(&s.slice, type_params)))
+                    }
+                    "TypeIs" => {
+                        PysType::TypeIs(Box::new(quick_resolve_type(&s.slice, type_params)))
+                    }
                     "list" | "List" => {
                         PysType::List(Box::new(quick_resolve_type(&s.slice, type_params)))
                     }
@@ -702,4 +845,30 @@ fn quick_resolve_type(expr: &Expr, type_params: &[String]) -> PysType {
         }
         _ => PysType::Any,
     }
+}
+
+fn is_overload_decorator(decs: &[ruff_python_ast::Decorator]) -> bool {
+    decs.iter().any(|d| match &d.expression {
+        Expr::Name(n) => n.id.as_str() == "overload",
+        Expr::Attribute(a) => a.attr.as_str() == "overload",
+        _ => false,
+    })
+}
+
+fn unwrap_required_not_required(
+    ann: &Expr,
+    default_has_default: bool,
+    type_params: &[String],
+) -> (PysType, bool) {
+    if let Expr::Subscript(s) = ann {
+        if let Expr::Name(n) = s.value.as_ref() {
+            if n.id.as_str() == "Required" {
+                return (quick_resolve_type(&s.slice, type_params), false);
+            }
+            if n.id.as_str() == "NotRequired" {
+                return (quick_resolve_type(&s.slice, type_params), true);
+            }
+        }
+    }
+    (quick_resolve_type(ann, type_params), default_has_default)
 }

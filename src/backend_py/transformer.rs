@@ -262,7 +262,10 @@ pub fn emit_runtime_python(
     header.push_str("try:\n    import pys_native as _pys_native_mod\n    _pys_json_loads = _pys_native_mod.json_loads\nexcept ImportError:\n    _pys_json_loads = _pys_json.loads\n");
     header.push_str("from dataclasses import dataclass\n");
     header.push_str("from enum import Enum, IntEnum, StrEnum\n");
-    header.push_str("from typing import Any, Callable, Final, Generic, Literal, NewType, Optional, Protocol, TypedDict, TypeVar, Union\n");
+    header.push_str("from typing import Any, Callable, Concatenate, Final, Generic, Literal, NewType, NotRequired, Optional, ParamSpec, Protocol, Required, Self, TypedDict, TypeGuard, TypeVar, Union, overload\n");
+    header.push_str(
+        "try:\n    from typing import TypeIs\nexcept ImportError:\n    TypeIs = TypeGuard\n",
+    );
     header.push_str("par_range = range\n");
     header.push_str("def i64_array(xs=()): return _pys_array.array('q', xs)\n");
     header.push_str("def f64_array(xs=()): return _pys_array.array('d', xs)\n");

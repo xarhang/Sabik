@@ -126,7 +126,7 @@ pub fn resolve_python_interpreter(project_root: &Path) -> PathBuf {
     }
 }
 
-/// Discover `.venv` site-packages directory for `.pyi` stub loading if present.
+/// Discover `.venv` / `venv` / `PYTHONPATH` site-packages directories (Unix & Windows) for PEP 561 stub loading.
 pub fn resolve_site_packages(project_root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut roots = Vec::new();
@@ -137,13 +137,26 @@ pub fn resolve_site_packages(project_root: &Path) -> Vec<PathBuf> {
     roots.push(project_root.join("venv"));
 
     for root in roots {
-        let lib_dir = root.join("lib");
-        if let Ok(entries) = std::fs::read_dir(&lib_dir) {
-            for entry in entries.flatten() {
-                let sp = entry.path().join("site-packages");
-                if sp.is_dir() && !out.contains(&sp) {
-                    out.push(sp);
+        for lib_name in ["lib", "lib64"] {
+            let lib_dir = root.join(lib_name);
+            if let Ok(entries) = std::fs::read_dir(&lib_dir) {
+                for entry in entries.flatten() {
+                    let sp = entry.path().join("site-packages");
+                    if sp.is_dir() && !out.contains(&sp) {
+                        out.push(sp);
+                    }
                 }
+            }
+        }
+        let win_sp = root.join("Lib").join("site-packages");
+        if win_sp.is_dir() && !out.contains(&win_sp) {
+            out.push(win_sp);
+        }
+    }
+    if let Some(pp) = std::env::var_os("PYTHONPATH") {
+        for entry in std::env::split_paths(&pp) {
+            if entry.is_dir() && !out.contains(&entry) {
+                out.push(entry);
             }
         }
     }

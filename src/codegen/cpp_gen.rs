@@ -1943,7 +1943,7 @@ fn emit_cpython_fastcall_shim(
         "PyObject* const* args"
     };
     let mut s = String::new();
-    s.push_str("\n#ifdef SABIK_HAS_PYTHON_H\n#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n");
+    s.push_str("\n#ifdef SABIK_HAS_PYTHON_H\n");
     if has_buf {
         s.push_str(&format!(
             r#"

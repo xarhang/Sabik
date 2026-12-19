@@ -41,7 +41,11 @@ pub struct NativeFuncSpec {
 /// - Checked bit-shifts (`1 << 65` -> BigInt fallback, `1 << -1` -> `ValueError`),
 /// - Zero-segfault bounds checking with Python negative indexing,
 /// - Reusable `par_range` multi-core execution for `n >= 16384`.
-pub const CPP_PREAMBLE: &str = r#"#include <cstdint>
+pub const CPP_PREAMBLE: &str = r#"#ifdef SABIK_HAS_PYTHON_H
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+#endif
+#include <cstdint>
 #include <cstddef>
 #include <cmath>
 #include <climits>

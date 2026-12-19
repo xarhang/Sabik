@@ -159,8 +159,8 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `src/ai/fuzzer.rs` | P1B | `verified` | 273 | `a1ddcc45921e` | `run_type_directed_fuzzer()` (`Literal`/`NewType`/`VarTuple` boundaries + differential C++20-vs-CPython parity) |
 | `src/ai/mcp_server.rs` | P1B | `verified` | 336 | `81014c6bf05b` | `handle_mcp_request()` (`sabik-mcp`, 6 `sabik_*` tools incl. `sabik_check_virtual_batch`), `run_mcp_stdio_server()` |
 | `src/codegen/mod.rs` | P2–P4 | `verified` | 5 | `5a135dab3351` | Codegen module exports |
-| `src/codegen/abi.rs` | P2 | `verified` | 280 | `ee15ba8783ea` | `NativeType`, `NativeParam`, ASan/UBSan-clean `CPP_PREAMBLE` (incl. `pys_math_asin`/`acos`/`atan`/`atan2`/`isnan`/`isinf`/`isfinite`, `min`/`max`) |
-| `src/codegen/cpp_gen.rs` | P2 | `verified` | 2076 | `10f4f653202d` | `generate_cpp_regions()` (`Py_buffer` + scalar `METH_FASTCALL` shim w/ RAII `PyBuffer_Release`, `-Wall -Wextra -Werror` clean, control flow, extended `math.*`) |
+| `src/codegen/abi.rs` | P2 | `verified` | 284 | `8724d54aec7a` | `NativeType`, `NativeParam`, `CPP_PREAMBLE` (leading `SABIK_HAS_PYTHON_H` `<Python.h>`, ASan/UBSan-clean math/`min`/`max` helpers) |
+| `src/codegen/cpp_gen.rs` | P2 | `verified` | 2076 | `1ba480122426` | `generate_cpp_regions()` (`Py_buffer` + scalar `METH_FASTCALL` shim w/ RAII `PyBuffer_Release`, `-Wall -Wextra -Werror` clean, control flow, extended `math.*`) |
 | `src/codegen/compiler.rs` | P2 | `verified` | 267 | `006c7785f39c` | `detect_cxx()`, `detect_python_include_dir()` (`SABIK_NO_CAPI=1`), cache `v10` + `capi`/`nocapi`, `compile_or_load_region()`, `compile_regions_parallel()` |
 | `src/codegen/bridge.rs` | P2 | `verified` | 376 | `6765131a5139` | `build_native_bridge()` (`METH_FASTCALL` for scalars & `i64`/`f64` buffers + `ctypes.CDLL` fallback w/ direct `array.array` fast-path) |
 | `src/codegen/bundler.rs` | P4 | `verified` | 388 | `4830acd28fda` | `build_standalone()` (portable SIMD, atomic `~/.sabik/runtime/sabik_lib_<sha>.<ext>`, recursive multi-file `.pys` `sys.meta_path` bundler) |

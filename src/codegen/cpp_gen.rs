@@ -936,12 +936,14 @@ impl<'a> FnCppEmitter<'a> {
                         None
                     });
 
+                    let saved_vars = self.vars.clone();
                     let mut seq_body = String::new();
                     for s in &f.body {
                         self.emit_stmt(s, indent + 2, &mut seq_body);
                     }
 
                     // Emit parallel worker body using `_local_trap` (and thread-local accumulator if reducing)
+                    self.vars = saved_vars.clone();
                     let prev_tv = self.trap_var;
                     self.trap_var = "_local_trap";
                     let mut par_body = String::new();
@@ -949,6 +951,7 @@ impl<'a> FnCppEmitter<'a> {
                         self.emit_stmt(s, indent + 4, &mut par_body);
                     }
                     self.trap_var = prev_tv;
+                    self.vars = saved_vars;
 
                     let (line, col) = self.pos(f.range());
                     out.push_str(&format!("{pad}{{\n"));
@@ -1235,7 +1238,127 @@ impl<'a> FnCppEmitter<'a> {
                     _ => None,
                 }
             }
+            Expr::Attribute(attr) => {
+                if let Expr::Name(mod_n) = attr.value.as_ref() {
+                    if mod_n.id.as_str() == "math" {
+                        return match attr.attr.as_str() {
+                            "pi" => {
+                                Some(("double(3.141592653589793)".to_string(), NativeType::F64))
+                            }
+                            "e" => Some(("double(2.718281828459045)".to_string(), NativeType::F64)),
+                            "tau" => {
+                                Some(("double(6.283185307179586)".to_string(), NativeType::F64))
+                            }
+                            _ => None,
+                        };
+                    }
+                }
+                None
+            }
             Expr::Call(c) => {
+                if let Expr::Attribute(attr) = c.func.as_ref() {
+                    if let Expr::Name(mod_n) = attr.value.as_ref() {
+                        if mod_n.id.as_str() == "math" {
+                            match (attr.attr.as_str(), c.arguments.args.len()) {
+                                ("sqrt", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("pys_math_sqrt(static_cast<double>({x}), {tv}, {line}, {col})"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("log", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("pys_math_log(static_cast<double>({x}), {tv}, {line}, {col})"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("log2", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("pys_math_log2(static_cast<double>({x}), {tv}, {line}, {col})"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("log10", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("pys_math_log10(static_cast<double>({x}), {tv}, {line}, {col})"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("exp", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("pys_math_exp(static_cast<double>({x}), {tv}, {line}, {col})"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("sin", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("std::sin(static_cast<double>({x}))"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("cos", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("std::cos(static_cast<double>({x}))"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("tan", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("std::tan(static_cast<double>({x}))"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("fabs", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("std::fabs(static_cast<double>({x}))"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("floor", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("pys_math_floor(static_cast<double>({x}), {tv}, {line}, {col})"),
+                                        NativeType::I64,
+                                    ));
+                                }
+                                ("ceil", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("pys_math_ceil(static_cast<double>({x}), {tv}, {line}, {col})"),
+                                        NativeType::I64,
+                                    ));
+                                }
+                                ("pow", 2) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    let (y, _) = self.emit_expr(&c.arguments.args[1])?;
+                                    return Some((
+                                        format!("std::pow(static_cast<double>({x}), static_cast<double>({y}))"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("hypot", 2) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    let (y, _) = self.emit_expr(&c.arguments.args[1])?;
+                                    return Some((
+                                        format!("std::hypot(static_cast<double>({x}), static_cast<double>({y}))"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                _ => return None,
+                            }
+                        }
+                    }
+                    return None;
+                }
                 let Expr::Name(fn_n) = c.func.as_ref() else {
                     return None;
                 };

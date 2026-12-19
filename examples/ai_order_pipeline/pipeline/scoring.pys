@@ -1,0 +1,22 @@
+import math
+from .models import Order, RiskTier
+
+@pure
+def score_order(o: Order) -> float:
+    notional: float = float(o["qty"]) * o["price"]
+    return math.sqrt(notional) + math.log(1.0 + notional)
+
+@pure
+def batch_risk_scores(weights: f64_array, out: f64_array, rounds: int) -> int:
+    n: int = len(out)
+    for i in par_range(n):
+        acc: float = 0.0
+        for j in range(rounds):
+            acc += math.exp(-0.01 * float(j)) * weights[i]
+        out[i] = acc
+    return n
+
+def classify_tier(score: float) -> RiskTier:
+    if score >= 100.0:
+        return RiskTier.HIGH
+    return RiskTier.LOW

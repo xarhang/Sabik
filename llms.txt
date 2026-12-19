@@ -9,7 +9,7 @@ Sabik (`sabik`) is a strict static type checker and hybrid C++20 hot-loop compil
 
 ## `.pys` Language Rules
 1. **Auto-Prelude (no imports required in `.pys`):**
-   `Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `Literal`, `Protocol`, `Generic`, `TypeVar`, `TypedDict`, `i64_array`, `f64_array`, `memoryview`, `bytearray`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
+   `Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `Literal`, `Protocol`, `Generic`, `TypeVar`, `NewType`, `Enum`, `StrEnum`, `IntEnum`, `TypedDict`, `i64_array`, `f64_array`, `memoryview`, `bytearray`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
 2. **`interface` Declarations:**
    ```python
    interface User:
@@ -28,9 +28,9 @@ Sabik (`sabik`) is a strict static type checker and hybrid C++20 hot-loop compil
    - Function parameters require annotations (`E003`); missing annotations have `--fix` patches.
    - Reassigning a variable to an incompatible type emits `E002`.
    - `T | None` and unions narrow cleanly inside `if x is not None:`, `if x is None: return ...`, and `if isinstance(x, T):`.
-   - Supports `Literal[...]` (runtime `E009` + JSON Schema `enum`), `TypeVar`/`Generic`/PEP 695 `def f[T]`, `Protocol` structural checks, `@dataclass` constructors/inheritance, and class methods.
+   - Supports `Literal[...]`, `type Alias = ...`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, `TypeVar`/`Generic`/PEP 695 `def f[T]`, `Protocol`, `@dataclass`, strict kwargs (`E006`), and built-in/`math` method types.
    - `async def` returns `Awaitable[T]`; `await x` verifies awaitability and unwraps `T`.
-   - Multi-file local `.pys` imports auto-stage and compile C++20 bridges under `sabik run main.pys`.
+   - Local `.pys` packages support relative imports (`from .m import X`) and auto-stage C++20 bridges under `sabik run main.pys`.
 5. **Typed Buffers & Boundary Parsing:**
    - `i64_array([...])`, `f64_array([...])`, and 64-bit C-contiguous `memoryview` / NumPy buffers pass zero-copy to native C++20 loops.
    - `parse_json[T](raw)` validates `interface`, `dict[K, V]`, `list[T]`, `T | None`, and primitives (`E009` on mismatch; uses Rust `serde_json` under `--embedded`).
@@ -38,7 +38,8 @@ Sabik (`sabik`) is a strict static type checker and hybrid C++20 hot-loop compil
 6. **Capabilities & Parallel Loops:**
    - `@pure` rejects transitive side effects (`fs_read`, `fs_write`, `net`, `env`, `subprocess`, `ffi_ctypes`, `dynamic_exec`) (`E011`).
    - `@allow("fs_read")` limits transitive effects to the declared capabilities (`E011`).
-   - `for i in par_range(n):` rejects shared mutations, aliased writes, and non-`@fast_math` float reductions (`E012`).
+   - `for i in par_range(n):` allows loop-local nested `for j in range(...):` and disjoint `out[i] = val` writes; rejects shared mutations, `out[j]`, and non-`@fast_math` float reductions (`E012`).
+   - Native C++20 loops lower `math.*` (`sqrt`, `exp`, `log`, `sin`, `cos`, `fabs`, `floor`, `ceil`, `pow`, `hypot`) with Python exception traps.
 
 ## CLI Commands
 - `sabik docs [--llm | --llm-full]` — print concise or complete AI-readable docs.

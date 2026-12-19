@@ -339,6 +339,53 @@ fn check_par_body(
                     }
                 }
             }
+            Stmt::AnnAssign(aa) => {
+                if let Expr::Name(n) = aa.target.as_ref() {
+                    locals.insert(n.id.to_string());
+                }
+            }
+            Stmt::For(f) => {
+                if let Expr::Name(n) = f.target.as_ref() {
+                    locals.insert(n.id.to_string());
+                }
+                check_par_body(
+                    &f.body,
+                    induction,
+                    fn_name,
+                    is_fast_math,
+                    outer_floats,
+                    locals,
+                    source,
+                    sm,
+                    diags,
+                );
+            }
+            Stmt::If(if_s) => {
+                check_par_body(
+                    &if_s.body,
+                    induction,
+                    fn_name,
+                    is_fast_math,
+                    outer_floats,
+                    locals,
+                    source,
+                    sm,
+                    diags,
+                );
+                for clause in &if_s.elif_else_clauses {
+                    check_par_body(
+                        &clause.body,
+                        induction,
+                        fn_name,
+                        is_fast_math,
+                        outer_floats,
+                        locals,
+                        source,
+                        sm,
+                        diags,
+                    );
+                }
+            }
             Stmt::Expr(e) => {
                 // Disallow mutating list methods like `.append(...)` on shared containers inside par_range
                 if let Expr::Call(c) = e.value.as_ref() {

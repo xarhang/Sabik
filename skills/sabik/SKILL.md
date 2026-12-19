@@ -58,7 +58,7 @@ You are working with **Sabik (`sabik`)**, a strict-typed Python superset (`.pys`
 ## 3. `.pys` Syntax & Auto-Prelude Rules
 
 No `from typing import ...` is required in `.pys`. The built-in prelude provides:
-`Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `Literal`, `Protocol`, `Generic`, `TypeVar`, `TypedDict`, `i64_array`, `f64_array`, `memoryview`, `bytearray`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
+`Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `Literal`, `Protocol`, `Generic`, `TypeVar`, `NewType`, `Enum`, `StrEnum`, `IntEnum`, `TypedDict`, `i64_array`, `f64_array`, `memoryview`, `bytearray`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
 
 - **`interface` declarations** (contextual statement keyword; `interface` still works as a regular variable name):
   ```python
@@ -79,9 +79,10 @@ No `from typing import ...` is required in `.pys`. The built-in prelude provides
   - Annotate all function parameters and return types (`E003` otherwise; auto-fixable with `--fix`).
   - Do not reassign variables to incompatible types (`E002`).
   - Narrow unions cleanly with `if x is None: return ...`, `if x is not None:`, and `if isinstance(x, T):`.
-  - Supports `Literal[...]` (checked statically, validated at runtime with `E009`, exported as JSON Schema `"enum"`), `TypeVar("T")` / `Generic` / PEP 695 `def f[T]`, structural `Protocol` matching, `@dataclass` synthesized constructors/inheritance, and class method checking.
+  - Supports `Literal[...]`, PEP 695 `type Alias = ...`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, `TypeVar("T")` / `Generic` / PEP 695 `def f[T]`, structural `Protocol` matching, `@dataclass` constructors/inheritance, strict keyword arguments (`E006`), and built-in/`math` method return types.
   - `async def` functions produce `Awaitable[T]`; `await expr` unwraps `T`.
 - **Multi-file `.pys` projects:**
+  - Supports relative imports (`from .models import Order`, `from ..shared import Pair`) across nested `.pys` packages.
   - `sabik check <dir>` checks all `.pys` (and strict `.py`) files in a project with cross-module `interface` and `Protocol` stub resolution.
   - `sabik run main.pys` automatically stages and compiles imported local `.pys` modules (including C++20 native bridges) with or without `--embedded`.
   - `sabik emit-py <dir> --out-dir dist/` exports plain `.py` + `.pyi` files across a directory.
@@ -101,7 +102,8 @@ No `from typing import ...` is required in `.pys`. The built-in prelude provides
 When a pure typed loop unexpectedly reports `python-fallback` in `sabik explain`:
 - Ensure the function is pure (no `print`, file I/O, globals, `eval`, or `ctypes`) and actually contains a `for` or `while` loop over concrete scalar types (`int`, `float`, `bool`, ASCII `str`), `range`, `par_range`, `i64_array`, `f64_array`, 64-bit C-contiguous `memoryview`/NumPy buffers, scalar `interface`, or `list[Interface]`.
 - Replace boxed `list[int]` / `list[float]` loop parameters with `i64_array([...])` / `f64_array([...])` when avoiding per-element Python boxing overhead.
-- Inside `for i in par_range(n):`, avoid shared container mutations, indexed outer writes (`E012`), and floating-point reductions without explicit `@fast_math`.
+- Inside `for i in par_range(n):`, loop-local nested `for j in range(...):` loops and disjoint `out[i] = val` writes are allowed; avoid shared container mutations, `out[j]` writes (`E012`), and floating-point reductions without explicit `@fast_math`.
+- Pure numeric loops support `math.*` (`sqrt`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `fabs`, `floor`, `ceil`, `pow`, `hypot`, `pi`/`e`/`tau`) with Python domain/overflow traps.
 - Note on math parity: native loops use `-ffp-contract=off`, Python floor division/modulo (`-7 // 2 == -4`), banker's `round(2.5) == 2`, and trap `int64` overflow back to Python arbitrary-precision `int`.
 
 ---

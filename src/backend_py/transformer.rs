@@ -75,6 +75,7 @@ fn type_to_aot_schema_descriptor(ty: &PysType) -> String {
             format!("(\"literal\", ({},))", parts.join(", "))
         }
         PysType::Object(shape) => format!("(\"obj\", \"{}\")", shape.name),
+        PysType::NewType(_, base) => type_to_aot_schema_descriptor(base),
         _ => "\"any\"".to_string(),
     }
 }
@@ -199,6 +200,12 @@ fn emit_json_schema_literal(shape: &ObjectShape) -> String {
                 PysType::Float => "\"number\"".to_string(),
                 PysType::Bool => "\"boolean\"".to_string(),
                 PysType::Str => "\"string\"".to_string(),
+                PysType::NewType(_, base) => match base.as_ref() {
+                    PysType::Int => "\"integer\"".to_string(),
+                    PysType::Float => "\"number\"".to_string(),
+                    PysType::Bool => "\"boolean\"".to_string(),
+                    _ => "\"string\"".to_string(),
+                },
                 PysType::List(_) | PysType::I64Array | PysType::F64Array => "\"array\"".to_string(),
                 PysType::Object(_) | PysType::Dict(_, _) => "\"object\"".to_string(),
                 _ => "\"string\"".to_string(),
@@ -254,7 +261,8 @@ pub fn emit_runtime_python(
     header.push_str("import array as _pys_array, json as _pys_json, types as _pys_types, typing as _pys_typing\n");
     header.push_str("try:\n    import pys_native as _pys_native_mod\n    _pys_json_loads = _pys_native_mod.json_loads\nexcept ImportError:\n    _pys_json_loads = _pys_json.loads\n");
     header.push_str("from dataclasses import dataclass\n");
-    header.push_str("from typing import Any, Callable, Final, Generic, Literal, Optional, Protocol, TypedDict, TypeVar, Union\n");
+    header.push_str("from enum import Enum, IntEnum, StrEnum\n");
+    header.push_str("from typing import Any, Callable, Final, Generic, Literal, NewType, Optional, Protocol, TypedDict, TypeVar, Union\n");
     header.push_str("par_range = range\n");
     header.push_str("def i64_array(xs=()): return _pys_array.array('q', xs)\n");
     header.push_str("def f64_array(xs=()): return _pys_array.array('d', xs)\n");

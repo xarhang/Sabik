@@ -16,7 +16,7 @@ Sabik (`sabik`) is a Rust single-binary CLI, strict static type checker, hybrid 
 ## 2. `.pys` Language Syntax & Type System
 
 ### Auto-Imported Prelude (no `from typing import ...` needed in `.pys`)
-`Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `Literal`, `Protocol`, `Generic`, `TypeVar`, `TypedDict`, `i64_array`, `f64_array`, `memoryview`, `bytearray`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
+`Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `Literal`, `Protocol`, `Generic`, `TypeVar`, `NewType`, `Enum`, `StrEnum`, `IntEnum`, `TypedDict`, `i64_array`, `f64_array`, `memoryview`, `bytearray`, `par_range`, `parse_json`, `schema_of`, `@pure`, `@allow`, `@fast_math`.
 
 ### `interface` Declarations
 ```python
@@ -46,7 +46,9 @@ def route(msg: { "from": str, "class": str }) -> str:
 - **`TypeVar("T")` / `Generic` / PEP 695 `def f[T]`:** Inferred and unified across call sites (including Pass-1 `TypeVar` declarations and cross-module imports).
 - **`Protocol`:** Structural conformance checks verifying required methods and attributes on concrete classes.
 - **`@dataclass` & class methods:** Synthesizes typed constructors, tracks inheritance, and checks instance method signatures.
-- **Multi-file `.pys` projects (`examples/multi_file_app/`):**
+- **Aliases, `NewType`, `Enum` & Strict Kwargs:** Supports PEP 695 `type Alias = ...`, `NewType("Id", int)`, `Enum`/`StrEnum`/`IntEnum` (with `.name`, `.value`, subtyping), strict keyword arguments (`E006`), and built-in `dict`/`list`/`str`/`set`/`math` return types.
+- **Multi-file `.pys` projects (`examples/multi_file_app/`, `examples/ai_order_pipeline/`):**
+  - Supports relative imports (`from .models import Order`, `from ..shared import Pair`) in both static checking and `sabik run`.
   - `sabik check <dir>` checks all `.pys` (and strict `.py`) files with cross-module `interface`/`Protocol` stub resolution.
   - `sabik run main.pys` recursively stages and compiles imported local `.pys` modules (including C++20 native bridges) automatically, with or without `--embedded`.
   - `sabik emit-py <dir> --out-dir <dir>` exports plain `.py` and `.pyi` files across a directory tree.
@@ -93,7 +95,7 @@ Capabilities are verified transitively across the full call graph (`E011`):
 
 ## 4. Hybrid C++20 Hot-Loop Compiler & Python Parity
 
-Functions qualify for native C++20 compilation (when `g++`, `clang++`, or `zig c++` is available) if they are pure numeric functions with loops over `range(...)`, `par_range(...)`, `i64_array`, `f64_array`, 64-bit C-contiguous `memoryview`/NumPy buffers, ASCII `str`, scalar `interface`, or `list[Interface]`:
+Functions qualify for native C++20 compilation (when `g++`, `clang++`, or `zig c++` is available) if they are pure numeric functions with loops over `range(...)`, `par_range(...)`, `i64_array`, `f64_array`, 64-bit C-contiguous `memoryview`/NumPy buffers, ASCII `str`, scalar `interface`, or `list[Interface]` — including `math.*` (`sqrt`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `fabs`, `floor`, `ceil`, `pow`, `hypot`), nested loops, and disjoint `out[i] = ...` writes inside `par_range`:
 
 ```python
 @pure

@@ -219,4 +219,41 @@ static inline T pys_load_elem(const T* data, size_t len, int64_t idx, PysTrapInf
     }
     return data[static_cast<size_t>(idx < 0 ? (idx + slen) : idx)];
 }
+
+static inline double pys_math_sqrt(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (x < 0.0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0.0; }
+    return std::sqrt(x);
+}
+
+static inline double pys_math_log(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (x <= 0.0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0.0; }
+    return std::log(x);
+}
+
+static inline double pys_math_log2(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (x <= 0.0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0.0; }
+    return std::log2(x);
+}
+
+static inline double pys_math_log10(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (x <= 0.0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0.0; }
+    return std::log10(x);
+}
+
+static inline double pys_math_exp(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    double r = std::exp(x);
+    if (std::isfinite(x) && !std::isfinite(r)) {
+        pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col);
+        return 0.0;
+    }
+    return r;
+}
+
+static inline int64_t pys_math_floor(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    return pys_cast_f64_to_i64(std::floor(x), trap, line, col);
+}
+
+static inline int64_t pys_math_ceil(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    return pys_cast_f64_to_i64(std::ceil(x), trap, line, col);
+}
 "#;

@@ -33,8 +33,8 @@ In practice, Sabik does not try to replace `uv`, `PyTorch`, or `FastAPI`, nor do
 
 ## What it does
 
-- **Static checking for `.pys` and `.py` (`sabik check`):** Uses `ruff_python_parser` (`Python 3.14` target) to check annotations, variable reassignment, structural `interface` / inline object shapes, `Literal[...]` values, `Generic` / `TypeVar` / PEP 695 `def f[T]` functions, `Protocol` structural conformance, `@dataclass` constructors/inheritance, class methods, `None` and `isinstance()` union narrowing, and `async def`/`await` types. Supports checking directories (`sabik check <dir>`) and cross-module local `.pys` stubs. Outputs human-readable diagnostics or JSON (`--json`) with optional in-place fixes (`--fix`) and in-memory checking (`--stdin --as <path>`).
-- **Selective C++20 compilation for numeric loops (`sabik run`):** Pure functions containing numeric loops, contiguous typed arrays (`i64_array`, `f64_array`, `memoryview`, NumPy buffers), scalar `interface` or `list[Interface]` parameters, or `par_range` loops are compiled to C++20 shared libraries (`g++` / `clang++` / `zig c++`) and cached per function region under `~/.sabik/cache/`. Dynamic Python code and non-loop functions continue running normally on CPython.
+- **Static checking for `.pys` and `.py` (`sabik check`):** Uses `ruff_python_parser` (`Python 3.14` target) to check annotations, variable reassignment, structural `interface` / inline object shapes, `Literal[...]` values, `Generic` / `TypeVar` / PEP 695 `def f[T]` functions, PEP 695 `type Alias = ...`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, `Protocol` structural conformance, `@dataclass` constructors/inheritance, class methods, strict keyword arguments (`E006`), built-in container/`str`/`math` return types, `None` and `isinstance()` union narrowing, and `async def`/`await` types. Supports checking directories (`sabik check <dir>`) and relative/cross-module local `.pys` stubs. Outputs human-readable diagnostics or JSON (`--json`) with optional in-place fixes (`--fix`) and in-memory checking (`--stdin --as <path>`).
+- **Selective C++20 compilation for numeric loops (`sabik run`):** Pure functions containing numeric loops, contiguous typed arrays (`i64_array`, `f64_array`, `memoryview`, NumPy buffers), scalar `interface` or `list[Interface]` parameters, `math.*` calls (`sqrt`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `fabs`, `floor`, `ceil`, `pow`, `hypot`), nested loops, or `par_range` loops (including disjoint `out[i] = ...` writes) are compiled to C++20 shared libraries (`g++` / `clang++` / `zig c++`) and cached per function region under `~/.sabik/cache/`. Dynamic Python code and non-loop functions continue running normally on CPython.
 - **Python-compatible math semantics in compiled loops:**
   - Uses `-ffp-contract=off` by default so floating-point arithmetic matches CPython IEEE-754 rounding (`0.1 * 10 + -1 == 0.0`).
   - Matches Python negative floor division and modulo (`-7 // 2 == -4`, `-7 % 2 == 1`) and ties-to-even `round(2.5) == 2`.
@@ -106,6 +106,7 @@ Common commands:
 # Run .pys (including multi-file local .pys imports with C++20 acceleration) or standard .py files
 ./target/release/sabik run examples/valid.pys
 ./target/release/sabik run examples/multi_file_app/main.pys
+./target/release/sabik run examples/ai_order_pipeline/main.pys
 ./target/release/sabik run examples/hot_loop.pys
 ./target/release/sabik run examples/legacy.py
 

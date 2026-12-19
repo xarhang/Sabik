@@ -1,0 +1,24 @@
+from pipeline.models import Order, OrderBatch, OrderId, RiskTier
+from pipeline.scoring import batch_risk_scores, classify_tier, score_order
+
+def main() -> None:
+    raw: str = '{"order_id": 7, "symbol": "NVDA", "qty": 100, "price": 120.5, "side": "buy"}'
+    order: Order = parse_json[Order](raw)
+    batch: OrderBatch = [order]
+    oid: OrderId = OrderId(order["order_id"])
+    raw_id: int = oid
+    sc: float = score_order(o=batch[0])
+    tier: RiskTier = classify_tier(score=sc)
+    tier_label: str = tier
+
+    weights: f64_array = f64_array([1.0, 2.0, 3.0, 4.0])
+    out: f64_array = f64_array([0.0, 0.0, 0.0, 0.0])
+    count: int = batch_risk_scores(weights=weights, out=out, rounds=4)
+
+    schema: dict[str, Any] = schema_of[Order]()
+    print("ORDER_ID:", raw_id, "TIER:", tier_label)
+    print("SCORE:", round(sc, 2))
+    print("BATCH_OUT_LEN:", count, "FIRST:", round(out[0], 4))
+    print("HAS_SIDE_ENUM:", "enum" in schema["properties"]["side"])
+
+main()

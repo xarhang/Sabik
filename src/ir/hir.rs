@@ -72,6 +72,8 @@ pub struct HirImport {
     pub module: String,
     pub names: Vec<String>,
     pub line: usize,
+    #[serde(default)]
+    pub level: u32,
 }
 
 /// Unified Typed High-Level Intermediate Representation shared across all backends:

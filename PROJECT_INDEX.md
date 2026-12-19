@@ -26,7 +26,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 - **Workspace Root:** `.` (`sabik` repository root)
 - **Current Active Phase:** **All 4 Phases Complete (`27 / 27` tasks verified)**
 - **Last Build / Test Status:**
-  - `cargo test`: **93 passed, 0 failed, 0 warnings** (`5` unit + `7` Tier-0 deep audit [ASan/UBSan/semantic parity, non-ASCII UTF-8 guard, FFI buffer itemsize/readonly/strided, 8-process cold-cache atomic `.so`, recursive `dict`/`bytes`/`parse_json`, Linux `socketpair`/`RLIMIT_FSIZE`/signal/8-thread sandbox, embedded `.pys` native imports & remapped tracebacks] + `6` world-class verification + `8` adversarial torture + `13` 4-layer compiler hardening + `14` comprehensive frontend/CLI + `7` comprehensive runtime/security + `5` multi-file & expanded types [`@dataclass`, `Protocol`, `Literal`, `Generic`/`TypeVar`/PEP 695, `multi_file_app`] + `10` Phase 1A + `5` Phase 1B + `7` Phase 2 [incl. hoisted `__SIZEOF_INT128__` range proof] + `2` Phase 3 + `4` Phase 4)
+  - `cargo test`: **100 passed, 0 failed, 0 warnings** (`5` unit + `7` Tier-0 deep audit + `6` world-class verification + `8` adversarial torture + `13` 4-layer compiler hardening + `14` comprehensive frontend/CLI + `7` comprehensive runtime/security + `5` multi-file & expanded types + `7` Phase 2 v0.2 upgrades [relative imports, `type Alias`/`NewType`/`StrEnum`/`IntEnum`, strict kwargs, built-in/`math` types, C++20 `math.*` parity/traps, nested `par_range` disjoint writes, `ai_order_pipeline`] + `10` Phase 1A + `5` Phase 1B + `7` Phase 2 + `2` Phase 3 + `4` Phase 4)
   - `cargo fmt --check` & `cargo clippy --all-targets -- -D warnings`: **Passed (`0` warnings)**
   - `cargo build --release`: **Passed (`0` warnings)** → `./target/release/pys`
   - `python3 benchmarks/bench.py` (2M iters vs CPython 3.14.4): `sum_sq` **`156.2x` (`0.80 ms`)**, `par_sum_sq` **`134.0x` (`0.95 ms`)**, `dot_f64` **`70.4x` (`2.63 ms`)**, `struct_loop` **`169.9x` (`2.27 ms`)**
@@ -81,7 +81,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 
 ---
 
-## 3. File & Symbol Registry (102 Verified Files)
+## 3. File & Symbol Registry (107 Verified Files)
 
 | Path | Phase | Status | Lines | SHA-256 (12) | Key Public Symbols / Purpose |
 |---|---|---|---:|---|---|
@@ -90,9 +90,9 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `Cargo.toml` | P1A–P3 | `verified` | 38 | `c2f9384ee64b` | `sabik` (lib & bin), `v0.1.2`, optional `embedded = ["dep:pyo3"]` (`default = ["embedded"]`), pinned `ruff_python_parser = "=0.0.24"` |
 | `pyproject.toml` | P4 | `verified` | 39 | `8a9d4940ce67` | `maturin` (`bindings = "bin"`, `no-default-features = true`, `v0.1.2`) packaging for `pip install sabik` / `uv tool install sabik` |
 | `build.rs` | P3 | `verified` | 40 | `ba73c95b52f9` | Skips `libpython` lookup unless `CARGO_FEATURE_EMBEDDED` is enabled |
-| `README.md` | P4 | `verified` | 160 | `66d6015102dc` | Grounded Sabik README with PyPI/uv/one-liner/Cargo install, star origin, Shared-HIR positioning & synced benchmarks |
+| `README.md` | P4 | `verified` | 161 | `4d63c2d6169d` | Grounded Sabik README with PyPI/uv/one-liner/Cargo install, star origin, Shared-HIR positioning, `math.*`/relative imports & synced benchmarks |
 | `SECURITY.md` | P4 | `verified` | 47 | `f638f8368a3d` | Vulnerability reporting policy & Linux `--sandbox` threat model |
-| `CHANGELOG.md` | P4 | `verified` | 74 | `e86b3a49fc99` | Keep-a-Changelog release history (`[Unreleased]`, `[0.1.2]`, `[0.1.1]`, `[0.1.0]`) |
+| `CHANGELOG.md` | P4 | `verified` | 84 | `ab38583e1e3f` | Keep-a-Changelog release history (`[Unreleased]`, `[0.1.2]`, `[0.1.1]`, `[0.1.0]`) |
 | `CONTRIBUTING.md` | P4 | `verified` | 56 | `415e2cea7d74` | Dev setup, verification commands, engineering rules & PR checklist |
 | `CODE_OF_CONDUCT.md` | P4 | `verified` | 30 | `f7a015844477` | Contributor Covenant v2.1 |
 | `LICENSE` | P4 | `verified` | 21 | `e76be56527cb` | MIT License |
@@ -100,17 +100,17 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `install.sh` | P4 | `verified` | 94 | `5e1269e72fb4` | POSIX one-liner installer (SHA-256 verified release download or `--from-source` build into `~/.local/bin/sabik`) |
 | `install.ps1` | P4 | `verified` | 50 | `77d1a261e68f` | Windows PowerShell one-liner installer (SHA-256 verified + User `PATH` setup) |
 | `.github/workflows/ci.yml` | P4 | `verified` | 100 | `2594bcac5c50` | GitHub Actions CI (SHA-256 checkout, tests both default + `--no-default-features`, verifies zero `libpython` link on standalone binary, 3-OS matrix) |
-| `.github/workflows/release.yml` | P4 | `verified` | 162 | `ac62480c3657` | GitHub Actions tag release (`v*`): single `publish-github-release` job (no race), `dtolnay/rust-toolchain@stable` for MSRV 1.98, `maturin` wheels/sdist, and PyPI Trusted Publisher |
+| `.github/workflows/release.yml` | P4 | `verified` | 168 | `7b61f30a78d6` | GitHub Actions tag release (`v*`): Linux `x86_64`+`aarch64`, macOS `aarch64`, Windows `x64`, `maturin` wheels/sdist, and PyPI Trusted Publisher |
 | `.github/workflows/pages.yml` | P4 | `verified` | 46 | `9aaba060cabf` | GitHub Pages deployment workflow (`SHA-256` checkout, `configure-pages@v6`, `upload-pages-artifact@v5`, `deploy-pages@v5` Node 24, stages `llms.txt`/`llms-full.txt`) |
 | `.github/dependabot.yml` | P4 | `verified` | 10 | `514557e7c518` | Weekly Dependabot security updates for Cargo & GitHub Actions |
 | `.github/ISSUE_TEMPLATE/bug_report.md` | P4 | `verified` | 34 | `f67b06f7da69` | Bug report template with environment & minimal `.pys` repro fields |
 | `.github/ISSUE_TEMPLATE/feature_request.md` | P4 | `verified` | 21 | `f5adcfd3d982` | Feature request template |
 | `.github/pull_request_template.md` | P4 | `verified` | 12 | `c9782f4a2cf8` | Pull request verification checklist |
-| `docs/language-guide.md` | P4 | `verified` | 126 | `b9f5d4dc11e9` | User guide for `.pys` syntax, `Literal`/`Generic`/`Protocol`/`@dataclass`, multi-file `.pys`, capabilities, `parse_json`, and native loops |
+| `docs/language-guide.md` | P4 | `verified` | 128 | `34b7eb012596` | User guide for `.pys` syntax, `type Alias`/`NewType`/`Enum`, kwargs, relative imports, `math.*`/nested `par_range`, capabilities & native loops |
 | `docs/cli-reference.md` | P4 | `verified` | 98 | `9f44ca1b66cf` | Complete reference for all 15 `pys` CLI subcommands and flags |
 | `docs/error-codes.md` | P4 | `verified` | 18 | `5fcd652d529e` | Reference table for diagnostics `E001`–`E012` |
 | `site/index.html` | P4 | `verified` | 558 | `7363752796b7` | Sabik GitHub Pages landing page (`v0.1.2`) with Shared-HIR 4-gap section, ecosystem comparison table, pipeline, showcase & synced benchmarks |
-| `site/docs/index.html` | P4 | `verified` | 302 | `323e42510852` | Searchable Sabik docs portal (`v0.1.2`) with `pip`/`uv`/one-liner/Cargo install, generics/multi-file `.pys`, Agent Skill, `Cmd+K` palette & `E001`–`E012` |
+| `site/docs/index.html` | P4 | `verified` | 302 | `8d6365b6ee0b` | Searchable Sabik docs portal (`v0.1.2`) with `pip`/`uv`/one-liner/Cargo install, generics/aliases/`Enum`/`math.*`, Agent Skill, `Cmd+K` palette & `E001`–`E012` |
 | `site/assets/style.css` | P4 | `verified` | 1183 | `f682699796ef` | Dark-first + light developer design system, frosted header, IDE code window chrome, token palette, scroll reveal & command palette |
 | `site/assets/app.js` | P4 | `verified` | 503 | `fefe5d6afbca` | Deterministic single-pass highlighter (`pys`/`py`/`cpp`/`bash`/`json`), showcase tabs, animated bars, `IntersectionObserver` & `Cmd+K` search |
 | `site/assets/favicon.svg` | P4 | `verified` | 17 | `299e6a215ccb` | Crisp geometric `pys` SVG icon |
@@ -123,9 +123,9 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `editors/vscode/README.md` | P4 | `verified` | 14 | `586ea37dc3a5` | Local installation & LSP setup guide for VS Code / Cursor `.pys` extension |
 | `benchmarks/bench.py` | P4 | `verified` | 135 | `c9c2db0e676d` | Reproducible benchmark script (`pys run` vs `python3`) |
 | `benchmarks/bench_compare.py` | P4 | `verified` | 689 | `5f504a78ba5d` | Multi-axis empirical benchmark (`CPython`, `Raw C++20`, `Cython`, `Pydantic`, `Pyright`, `ty`, `mypy`, `Docker`, `x2`/`Pon` slots) |
-| `llms.txt` | P1A | `verified` | 56 | `7509889425c7` | Compact (`4,367` B, `<2,000`-token) CLI & `.pys` syntax reference embedded via `include_str!` |
-| `llms-full.txt` | P4 | `verified` | 213 | `21836657520e` | Complete single-file AI-agent reference (`sabik docs --llm-full`) |
-| `skills/sabik/SKILL.md` | P4 | `verified` | 124 | `5df36deae989` | Portable Agent Skill (`npx skills add xarhang/sabik`) for Antigravity, Claude Code, Cursor, Codex & OpenCode |
+| `llms.txt` | P1A | `verified` | 57 | `56519703c297` | Compact (`4,677` B, `<2,000`-token) CLI & `.pys` syntax reference embedded via `include_str!` |
+| `llms-full.txt` | P4 | `verified` | 215 | `9c83e2302bbf` | Complete single-file AI-agent reference (`sabik docs --llm-full`) |
+| `skills/sabik/SKILL.md` | P4 | `verified` | 126 | `962787924561` | Portable Agent Skill (`npx skills add xarhang/sabik`) for Antigravity, Claude Code, Cursor, Codex & OpenCode |
 | `src/main.rs` | P1A | `verified` | 5 | `7bff7dc835bb` | `main() -> ExitCode` (`sabik::cli::run_cli()`) |
 | `src/lib.rs` | P1A–P4 | `verified` | 14 | `169dfba58848` | Public exports + `LLMS_SPEC` + `LLMS_FULL_SPEC` |
 | `src/cli.rs` | P1A–P4 | `verified` | 830 | `8db362c52573` | All 15 `sabik` CLI subcommands (including dir support for `check <dir>` / `emit-py <dir>` and `docs --llm-full`) |
@@ -138,16 +138,16 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `src/frontend/mod.rs` | P1A | `verified` | 111 | `05fb09081105` | `compile_source()` full frontend + HIR + effects + region analysis pipeline |
 | `src/frontend/preprocessor.rs` | P1A | `verified` | 131 | `9d0a4cd4fa31` | Lexer-verified 0-byte-shift `preprocess_pys()` |
 | `src/frontend/parser.rs` | P1A | `verified` | 68 | `fe52e0fdfbad` | `parse_module_py314()` (`ruff_python_parser = "=0.0.24"`, `PY314`) |
-| `src/frontend/types.rs` | P1A | `verified` | 678 | `15d34f32f484` | `PysType` (`Literal`, `Protocol`, `TypeVar`, `Awaitable`, `subtract`, `ObjectShape` → `Dict[str, V]`), `ProtocolShape`, `class_methods`/`parents`, `TypeEnv` prelude |
-| `src/frontend/stubs.rs` | P1A | `verified` | 482 | `50862e320ff4` | `StubLoader` (cycle-safe cross-module `interface`/`Protocol` resolution, `find_local_pys_file`, `Literal`/PEP 695/`@dataclass`) |
-| `src/frontend/type_checker.rs` | P1A | `verified` | 2506 | `ed209e0fbac3` | `check_and_build_hir()` (Pass-1 `TypeVar`, PEP 695 `def f[T]`, `Protocol`, `@dataclass`, `Literal`, narrowing, `async`/`await`, slice typing) |
+| `src/frontend/types.rs` | P1A | `verified` | 709 | `58ea61885b70` | `PysType` (`NewType`, `Literal`, `Protocol`, `TypeVar`, `Awaitable`), `type_aliases`, `enums`, `TypeEnv::is_assignable` |
+| `src/frontend/stubs.rs` | P1A | `verified` | 618 | `b38c9150c1ec` | `StubLoader` (relative imports `level >= 1`, `type_aliases`/`enums`, cycle-safe cross-module `interface`/`Protocol` resolution) |
+| `src/frontend/type_checker.rs` | P1A | `verified` | 2841 | `58a26e499ed3` | `check_and_build_hir()` (relative imports, `type Alias`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, strict kwargs, built-in/`math` types) |
 | `src/ir/mod.rs` | P1A | `verified` | 4 | `6202827b8bec` | IR module exports |
-| `src/ir/hir.rs` | P1A | `verified` | 98 | `dd812d32ebef` | `HirModule`, `ModuleHashes`, `CallTrust`, `HirFunction`, `InlineShapeSpan` |
+| `src/ir/hir.rs` | P1A | `verified` | 100 | `5907d2859947` | `HirModule`, `HirImport` (`level`), `ModuleHashes`, `CallTrust`, `HirFunction`, `InlineShapeSpan` |
 | `src/ir/effects.rs` | P1A | `verified` | 502 | `9c172e4f57e1` | `EffectKind`, `analyze_effects()` (transitive `@pure`/`@allow` `E011`) |
-| `src/ir/analysis.rs` | P1A | `verified` | 368 | `defaa18127aa` | `ExecTier`, `analyze_hir_regions()` (including `list[Interface]`), `E012` `par_range` race & outer-float verifier |
+| `src/ir/analysis.rs` | P1A | `verified` | 415 | `e44dbbaed19c` | `ExecTier`, `analyze_hir_regions()`, `E012` `par_range` (nested loop-local + disjoint `out[i]` writes) |
 | `src/ir/explain.rs` | P1A | `verified` | 77 | `6e589ad3bf97` | `ExplainReport`, `build_explain_report()`, human & JSON formatters |
 | `src/backend_py/mod.rs` | P1A–P4 | `verified` | 3 | `a397c8e38cee` | Python backend exports |
-| `src/backend_py/transformer.rs` | P1A | `verified` | 551 | `0cb2ff9d1acc` | `emit_runtime_python()` (zero-cost erasure, PEP 649 `TypedDict`, `Literal` runtime/`enum`, auto-import `dataclass`/`Protocol`/`Generic`, flat AOT `_pys_val_*`) |
+| `src/backend_py/transformer.rs` | P1A | `verified` | 559 | `2e6e4fe95b78` | `emit_runtime_python()` (zero-cost erasure, PEP 649 `TypedDict`, `NewType`/`Literal` schema, auto-import `Enum`/`StrEnum`/`IntEnum`/`NewType`) |
 | `src/backend_py/emitter_py.rs` | P1A | `verified` | 61 | `0a216a2c6d53` | `emit_distributable_py_and_pyi()` (`pys emit-py`) |
 | `src/backend_py/formatter.rs` | P4 | `verified` | 51 | `7194458359b3` | `format_pys_source()` (`pys fmt`) |
 | `src/ai/mod.rs` | P1B | `verified` | 4 | `fed6e839dce2` | AI-Native module exports |
@@ -156,13 +156,13 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `src/ai/fuzzer.rs` | P1B | `verified` | 191 | `0a37c48c1b26` | `run_type_directed_fuzzer()` (`pys test --fuzz`) |
 | `src/ai/mcp_server.rs` | P1B | `verified` | 248 | `e6cfb40380a1` | `handle_mcp_request()` (`sabik-mcp`, `sabik_*` tools), `run_mcp_stdio_server()` |
 | `src/codegen/mod.rs` | P2–P4 | `verified` | 5 | `5a135dab3351` | Codegen module exports |
-| `src/codegen/abi.rs` | P2 | `verified` | 222 | `1c91f9978af7` | `NativeType`, `NativeParam` (`mutates`), ASan/UBSan-clean `CPP_PREAMBLE` (`pys_abs_i64`, `pys_cast_f64_to_i64`, `pys_pymod_f64`, `pys_load_elem`) |
-| `src/codegen/cpp_gen.rs` | P2 | `verified` | 1367 | `b993aa6c8ea7` | `generate_cpp_regions()` (hoisted `__SIZEOF_INT128__` mul-guard range proofs, `cpp_ident`, `pys_abs_i64`, `pys_cast_f64_to_i64`, `pys_pymod_f64`, zero-step `range` guard, `mutates`) |
+| `src/codegen/abi.rs` | P2 | `verified` | 259 | `706f405a99ce` | `NativeType`, `NativeParam` (`mutates`), ASan/UBSan-clean `CPP_PREAMBLE` (incl. `pys_math_*` domain/overflow helpers) |
+| `src/codegen/cpp_gen.rs` | P2 | `verified` | 1490 | `c31dc0461eaf` | `generate_cpp_regions()` (hoisted `__SIZEOF_INT128__` mul-guard, `math.*` lowering, scoped nested `par_range` writes) |
 | `src/codegen/compiler.rs` | P2 | `verified` | 218 | `1e9e7a2d1b9c` | `detect_cxx()` (`SABIK_NO_CXX`/`PYS_NO_CXX`), `compile_or_load_region()`, `compile_regions_parallel()` |
-| `src/codegen/bridge.rs` | P2 | `verified` | 319 | `5a2a6da6557e` | `build_native_bridge()` (`winmode=0` + safe `OSError` Python fallback), `merge_native_bridge_into_python()` |
+| `src/codegen/bridge.rs` | P2 | `verified` | 319 | `51c80c1cc7ce` | `build_native_bridge()` (`__name__`/`__doc__` preservation, `winmode=0` + safe `OSError` fallback), `merge_native_bridge_into_python()` |
 | `src/codegen/bundler.rs` | P4 | `verified` | 161 | `43b2d1f50b18` | `build_standalone()` (portable SIMD + embedded base64 `.so` runtime extractor, zero hardcoded paths) |
 | `src/runtime/mod.rs` | P1A–P4 | `verified` | 6 | `d5d6dc82b8f8` | Runtime module exports (`#[cfg(feature = "embedded")] native_stdlib`) |
-| `src/runtime/executor.rs` | P1A–P2 | `verified` | 470 | `3e9e98938021` | `execute_file()` (`stage_local_pys_deps` multi-file C++20 bridge staging, `compile_regions_parallel`, `PYTHONUTF8=1`), `run_test_suite()`, `remap_traceback()` |
+| `src/runtime/executor.rs` | P1A–P2 | `verified` | 498 | `2aafb3e8e6dd` | `execute_file()` (package-aware relative import `.pys` staging, `compile_regions_parallel`, `PYTHONUTF8=1`), `run_test_suite()`, `remap_traceback()` |
 | `src/runtime/sandbox.rs` | P1B | `verified` | 523 | `41eb08db9ef9` | `execute_in_sandbox()` (`SBX_NONCE`, non-`/usr` Python `<prefix>/lib` + `LD_LIBRARY_PATH` Landlock support, Seccomp-BPF, `RLIMIT_*`, `128+sig` exit) |
 | `src/runtime/embedded_py.rs` | P3 | `verified` | 196 | `ca65903b7913` | `execute_embedded()` (`#[cfg(feature = "embedded")]` `PyO3 0.30.1` + clean opt-out error when disabled) |
 | `src/runtime/native_stdlib.rs` | P3 | `verified` | 191 | `3b9a991c1dd0` | `#[pymodule] pys_native` (single-pass `PyJsonSeed` `json_loads`, `sha256_hex_py`, `read_text`, parallel `compile_pys_module`) |
@@ -176,6 +176,10 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `examples/multi_file_app/models.pys` | P4 | `verified` | 18 | `aca3775040af` | Shared `interface Position`, `Protocol Scorer`, and `@dataclass` model definitions |
 | `examples/multi_file_app/engine.pys` | P4 | `verified` | 26 | `c48470d130c5` | Cross-module typed compute (`list[Position]` loop + `Protocol` scorer) |
 | `examples/multi_file_app/main.pys` | P4 | `verified` | 23 | `eed685976e6b` | Multi-file entrypoint importing `models` and `engine` |
+| `examples/ai_order_pipeline/pipeline/__init__.pys` | P4 | `verified` | 1 | `d0edef51acdb` | Real-world AI order pipeline package marker |
+| `examples/ai_order_pipeline/pipeline/models.pys` | P4 | `verified` | 14 | `2445effb6e96` | `interface Order`, `type OrderBatch`, `RiskTier(StrEnum)`, `OrderId = NewType` |
+| `examples/ai_order_pipeline/pipeline/scoring.pys` | P4 | `verified` | 22 | `5012c5ccf5f8` | Relative import + `@pure` C++20 `math.*` + nested `par_range` disjoint `out[i]` write |
+| `examples/ai_order_pipeline/main.pys` | P4 | `verified` | 24 | `055f7ce6f0b5` | End-to-end `parse_json[Order]` → native scorer → `schema_of[Order]()` demo |
 | `tests/phase1a_core.rs` | P1A | `verified` | 289 | `c377119c56c3` | 10 end-to-end Phase 1A tests (including `isinstance` narrowing, `async`/`await`, cross-platform `python`) |
 | `tests/phase1b_ai_sandbox.rs` | P1B | `verified` | 184 | `ea05fba3c151` | 5 end-to-end Phase 1B AI & Landlock+Seccomp sandbox tests |
 | `tests/phase2_codegen.rs` | P2 | `verified` | 335 | `d0f316934dec` | 7 end-to-end Phase 2 tests (bit-exact math, traps, cache, multi-core `par_range`, `static inline`, `list[Interface]`, hoisted range proof + BigInt overflow) |
@@ -188,6 +192,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `tests/world_class_verification.rs` | P4 | `verified` | 526 | `e83f23d631c6` | 6 world-class verification tests: ASan+UBSan+`-Wall -Wextra -Werror`, TSan (`setarch -R`), Csmith 50-program fuzzer, 8-thread `.so` cache race, Landlock symlink/mem-bomb, full Python stdlib corpus |
 | `tests/tier0_deep_audit.rs` | P4 | `verified` | 511 | `d47476378f64` | 7 Tier-0 deep audit tests: `abs(INT64_MIN)`/`range(..., 0)`/`int(NaN)`/float `%`/UBSan, Lao UTF-8 parity, buffer itemsize/readonly/strided guard, 8-process cold-cache atomic `.so`, recursive `dict`/`bytes`/`parse_json`, Seccomp `socketpair`/`RLIMIT_FSIZE`/`128+sig`/concurrency, embedded native imports + remapped tracebacks |
 | `tests/multi_file_and_types.rs` | P4 | `verified` | 287 | `dafa30b56eed` | 5 integration tests: `@dataclass` constructor/methods/inheritance, `Protocol` structural checks, `Literal` static/`E009`/JSON Schema `enum`, PEP 695 & `TypeVar` unification, multi-file `.pys` check/run/emit-py |
+| `tests/phase2_v02_upgrades.rs` | P4 | `verified` | 374 | `214b6f09befa` | 7 Phase 2 upgrade tests: relative imports, `type Alias`/`NewType`/`StrEnum`/`IntEnum`, strict kwargs, built-in/`math` types, C++20 `math.*` parity/traps, nested `par_range` disjoint vs racy `E012`, `ai_order_pipeline` |
 
 ---
 
@@ -231,4 +236,5 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `2026-12-19 17:21` | `P4-PAGES-CASING` | Updated local `origin` remote to `git@github.com:xarhang/Sabik.git`; fixed case-sensitive GitHub Pages URLs (`xarhang.github.io/Sabik/`) in `README.md`, `pyproject.toml`, `site/{index.html,docs/index.html,robots.txt,sitemap.xml}`, `PROJECT_INDEX.md` | Matched renamed repository casing `xarhang/Sabik` (`HTTP 200` on `/Sabik/` vs `404` on `/sabik/`). | URL/XML/HTML/JSON-LD audit passed; zero host paths; CI & Pages pending on push. |
 | `2026-12-19 17:38` | `P4-RELEASE-V0.1.1` | Hardened `.github/workflows/release.yml` (MSRV toolchain + consolidated `publish-github-release` job); bumped `0.1.0` → `0.1.1` across `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, `editors/vscode/*`, `README.md`, `site/*`, `CHANGELOG.md`, `PROJECT_INDEX.md`; tagged `v0.1.1` | Published first **Sabik** release (`v0.1.1`) to GitHub Releases and PyPI (`pip install sabik`) via Trusted Publisher (`xarhang/Sabik`, `release.yml`, `pypi`). | `14/14` CI/Release/Pages jobs green; PyPI `0.1.1` live (`HTTP 200`, 3 wheels + sdist). |
 | `2026-12-19 17:50` | `P4-LOWERCASE-SABIK` | Updated local `origin` remote to `git@github.com:xarhang/sabik.git`; switched all GitHub Pages URLs to lowercase `https://xarhang.github.io/sabik/` in `README.md`, `pyproject.toml`, `site/{index.html,docs/index.html,robots.txt,sitemap.xml}`, `PROJECT_INDEX.md`; updated PyPI Active Trusted Publisher to `xarhang/sabik` | Standardized repo, Pages, PyPI, crate & CLI to lowercase `sabik`. | URL/XML/HTML/JSON-LD audit passed; CI & Pages verified green (`84ed37e`). |
-| `2026-12-19 17:58` | `P4-RELEASE-V0.1.2` | Bumped `0.1.1` → `0.1.2` across `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, `editors/vscode/*`, `README.md`, `site/*`, `CHANGELOG.md`, `PROJECT_INDEX.md`; tagged `v0.1.2` | Released `v0.1.2` with lowercase `xarhang/sabik` Pages/PyPI metadata and verified lowercase Trusted Publisher end-to-end. | Local dual-mode checks passed; verifying Release + CI + Pages + PyPI `0.1.2` live. |
+| `2026-12-19 17:58` | `P4-RELEASE-V0.1.2` | Bumped `0.1.1` → `0.1.2` across `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, `editors/vscode/*`, `README.md`, `site/*`, `CHANGELOG.md`, `PROJECT_INDEX.md`; tagged `v0.1.2` | Released `v0.1.2` with lowercase `xarhang/sabik` Pages/PyPI metadata and verified lowercase Trusted Publisher end-to-end. | `14/14` Release/CI/Pages jobs green; PyPI `0.1.2` live (`HTTP 200`, 3 wheels + sdist). |
+| `2026-12-19 18:13` | `P4-PHASE1-2-UPGRADES` | Updated `release.yml` (Linux `aarch64`), `hir.rs`, `stubs.rs`, `types.rs`, `type_checker.rs`, `transformer.rs`, `abi.rs`, `cpp_gen.rs`, `bridge.rs`, `analysis.rs`, `executor.rs`, docs/site/`llms*`/skill, `CHANGELOG.md`, `PROJECT_INDEX.md`; created `examples/ai_order_pipeline/*`, `tests/phase2_v02_upgrades.rs` | Completed Phase 1–2 upgrades while keeping `version = "0.1.2"` & no tag: live `pip install sabik==0.1.2` smoke test, Linux `aarch64` wheel/binary, relative imports, `type Alias`/`NewType`/`Enum`/`StrEnum`/`IntEnum`, strict kwargs, built-in/`math` types, C++20 `math.*` + traps, nested `par_range` disjoint writes, wrapper `__name__`/`__doc__`, and `ai_order_pipeline` demo. | `cargo test`: **100/100 passed**; dual-mode `clippy -D warnings`: **0**; `llms.txt` (`4,677` B); live `pip` smoke OK. |

@@ -108,6 +108,7 @@ pub enum PysType {
     Protocol(ProtocolShape),
     Object(ObjectShape),
     Class(String),
+    NewType(String, Box<PysType>),
     Module(String),
     TypeVar(String),
 }
@@ -340,6 +341,8 @@ impl PysType {
             (PysType::Protocol(a), PysType::Protocol(b)) => a.name == b.name,
             (PysType::Callable { .. }, PysType::Callable { .. }) => true,
             (PysType::Awaitable(a), PysType::Awaitable(b)) => a.is_assignable_to(b),
+            (PysType::NewType(a, _), PysType::NewType(b, _)) => a == b,
+            (PysType::NewType(_, base), other) => base.is_assignable_to(other),
             (PysType::Class(a), PysType::Class(b)) => a == b || b == "object",
             _ => false,
         }
@@ -395,6 +398,7 @@ impl PysType {
             PysType::Protocol(proto) => proto.name.clone(),
             PysType::Object(shape) => shape.name.clone(),
             PysType::Class(name) => name.clone(),
+            PysType::NewType(name, _) => name.clone(),
             PysType::Module(_) => "Any".to_string(),
             PysType::TypeVar(name) => name.clone(),
         }
@@ -437,6 +441,8 @@ pub struct TypeEnv {
     pub class_parents: BTreeMap<String, Vec<String>>,
     pub protocols: BTreeMap<String, ProtocolShape>,
     pub dataclasses: BTreeMap<String, ObjectShape>,
+    pub type_aliases: BTreeMap<String, PysType>,
+    pub enums: BTreeMap<String, PysType>,
 }
 
 impl TypeEnv {
@@ -523,6 +529,10 @@ impl TypeEnv {
             "Protocol",
             "Generic",
             "TypeVar",
+            "NewType",
+            "Enum",
+            "StrEnum",
+            "IntEnum",
             "Awaitable",
             "dataclass",
             "i64_array",
@@ -557,7 +567,28 @@ impl TypeEnv {
             class_parents: BTreeMap::new(),
             protocols: BTreeMap::new(),
             dataclasses: BTreeMap::new(),
+            type_aliases: BTreeMap::new(),
+            enums: BTreeMap::new(),
         }
+    }
+
+    /// Check assignability taking `StrEnum` / `IntEnum` subtyping into account.
+    pub fn is_assignable(&self, actual: &PysType, expected: &PysType) -> bool {
+        if actual.is_assignable_to(expected) {
+            return true;
+        }
+        if let PysType::Class(enum_name) = actual {
+            if let Some(val_ty) = self.enums.get(enum_name) {
+                return val_ty.is_assignable_to(expected);
+            }
+        }
+        if let PysType::Union(items) = expected {
+            return items.iter().any(|e| self.is_assignable(actual, e));
+        }
+        if let PysType::Union(src_items) = actual {
+            return src_items.iter().all(|s| self.is_assignable(s, expected));
+        }
+        false
     }
 
     pub fn is_subclass(&self, sub: &str, sup: &str) -> bool {

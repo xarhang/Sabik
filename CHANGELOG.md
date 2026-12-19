@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **Linux `aarch64` Release & Wheel Builds (`.github/workflows/release.yml`):** Added `ubuntu-24.04-arm` (`sabik-linux-aarch64.tar.gz`) and `manylinux` `aarch64` wheel targets alongside `x86_64`, macOS `aarch64`, and Windows `x64`.
+- **Relative Imports & Package Staging (`hir.rs`, `stubs.rs`, `type_checker.rs`, `executor.rs`):** Added `level` support for `from .models import ...` / `from ..shared import ...` across `StubLoader`, `TypeChecker`, and `stage_local_pys_deps` (with package-aware `__init__.py` staging).
+- **Everyday Python Type System (`types.rs`, `stubs.rs`, `type_checker.rs`, `transformer.rs`):** Added PEP 695 `type Alias = ...`, `NewType`, `Enum` / `StrEnum` / `IntEnum` (with `.name`/`.value` and subtyping), strict keyword-argument validation (`E006` on unexpected/duplicate/missing kwargs), and return types for `math.*`, `dict`, `list` (with strict `.append`), `str`, and `set`.
+- **C++20 `math.*` & Nested `par_range` Writes (`abi.rs`, `cpp_gen.rs`, `analysis.rs`):** Added Python-exact `math.*` lowering (`sqrt`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `fabs`, `floor`, `ceil`, `pow`, `hypot`, `pi`/`e`/`tau`) with domain/overflow traps; enabled nested `for` loops and disjoint `out[i] = ...` writes inside `par_range` while preserving `E012` on racy writes (`out[j]`).
+- **Real-World Demo & Tests:** Added `examples/ai_order_pipeline/` and `tests/phase2_v02_upgrades.rs` (`7` tests; total **`100` tests**).
+
+### Fixed
+- **Native Wrapper `__name__`/`__doc__` (`bridge.rs`):** Preserved wrapped Python function's `__name__` and `__doc__` on C++20-accelerated functions.
+
 ## [0.1.2] - 2026-12-19
 
 ### Changed

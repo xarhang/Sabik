@@ -1,0 +1,14 @@
+interface Order:
+    order_id: int
+    symbol: str
+    qty: int
+    price: float
+    side: Literal["buy", "sell"]
+
+type OrderBatch = list[Order]
+
+class RiskTier(StrEnum):
+    LOW = "low"
+    HIGH = "high"
+
+OrderId = NewType("OrderId", int)

@@ -77,17 +77,17 @@ fn stage_local_pys_deps(
     }
 
     let mut stage_dir: Option<PathBuf> = None;
-    let mut queue: Vec<(PathBuf, String)> = initial_imports
+    let mut queue: Vec<(PathBuf, Vec<String>, String, u32)> = initial_imports
         .iter()
-        .map(|imp| (entry_dir.clone(), imp.module.clone()))
+        .map(|imp| (entry_dir.clone(), Vec::new(), imp.module.clone(), imp.level))
         .collect();
 
-    while let Some((cur_dir, mod_name)) = queue.pop() {
-        if mod_name.is_empty() {
+    while let Some((cur_dir, cur_pkg_parts, mod_name, level)) = queue.pop() {
+        if mod_name.is_empty() && level == 0 {
             continue;
         }
         let loader = StubLoader::new(cur_dir, project_root.to_path_buf());
-        let Some(dep_path) = loader.find_local_pys_file(&mod_name) else {
+        let Some(dep_path) = loader.find_local_pys_file_with_level(&mod_name, level) else {
             continue;
         };
         let canon = std::fs::canonicalize(&dep_path).unwrap_or_else(|_| dep_path.clone());
@@ -144,7 +144,25 @@ fn stage_local_pys_deps(
             .file_name()
             .and_then(|n| n.to_str())
             .is_some_and(|n| n == "__init__.pys");
-        let rel_parts: Vec<&str> = mod_name.split('.').collect();
+
+        let mut rel_parts: Vec<String> = if level >= 1 {
+            let mut base = cur_pkg_parts.clone();
+            for _ in 0..(level - 1) {
+                base.pop();
+            }
+            if !mod_name.is_empty() {
+                base.extend(mod_name.split('.').map(|s| s.to_string()));
+            }
+            base
+        } else {
+            mod_name.split('.').map(|s| s.to_string()).collect()
+        };
+        if rel_parts.is_empty() {
+            if let Some(stem) = dep_path.file_stem().and_then(|s| s.to_str()) {
+                rel_parts.push(stem.to_string());
+            }
+        }
+
         let out_file = if is_pkg_init {
             let mut p = root_stage.clone();
             for part in &rel_parts {
@@ -170,12 +188,22 @@ fn stage_local_pys_deps(
         };
         std::fs::write(&out_file, &dep_py)?;
 
+        let next_pkg_parts = if is_pkg_init {
+            rel_parts
+        } else {
+            rel_parts[..rel_parts.len() - 1].to_vec()
+        };
         let next_dir = dep_path
             .parent()
             .map(|p| p.to_path_buf())
             .unwrap_or_else(|| PathBuf::from("."));
         for sub in &dep_hir.imports {
-            queue.push((next_dir.clone(), sub.module.clone()));
+            queue.push((
+                next_dir.clone(),
+                next_pkg_parts.clone(),
+                sub.module.clone(),
+                sub.level,
+            ));
         }
     }
 

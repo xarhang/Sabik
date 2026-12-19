@@ -43,7 +43,7 @@ def route(msg: { "from": str, "class": str }) -> str:
 ## 3. Built-in Prelude & Strict Rules
 
 In `.pys` files, common typing names are available automatically without `from typing import ...`:
-- `Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `Literal`, `Protocol`, `Generic`, `TypeVar`, `TypedDict`
+- `Any`, `Optional`, `Union`, `Callable`, `Final`, `Awaitable`, `Literal`, `Protocol`, `Generic`, `TypeVar`, `NewType`, `Enum`, `StrEnum`, `IntEnum`, `TypedDict`
 - `i64_array`, `f64_array` (typed contiguous numeric arrays)
 - `par_range` (parallel integer range for pure loops)
 - `parse_json`, `schema_of`
@@ -53,13 +53,15 @@ Strict checking rules:
 - Reassigning a variable to an incompatible type emits `E002`.
 - Union narrowing is tracked for `if x is not None:` / `if x is None:` and `isinstance(x, T)` branches.
 - `Literal[...]` restricts values to specific constants statically, validates at runtime (`E009`), and emits JSON Schema `"enum"` lists.
+- PEP 695 `type Alias = ...`, `NewType("Id", int)` (distinct subtype assignable to base), and `Enum` / `StrEnum` / `IntEnum` (members, `.name`, `.value`, subtyping).
+- Strict keyword arguments (`E006` on unexpected kwarg, duplicate positional+kwarg, or missing required argument) and built-in `dict`/`list`/`str`/`set`/`math` method return types.
 - `TypeVar("T")`, `Generic`, and PEP 695 type parameters (`def first[T](xs: list[T]) -> T`) infer and unify across call sites.
 - `Protocol` classes are checked structurally against matching concrete classes and methods.
 - `@dataclass` classes synthesize typed constructors, preserve inheritance, and check instance methods.
 - `async def` functions return `Awaitable[T]`, and `await expr` checks that `expr` is awaitable and unwraps `T`.
 
-### Multi-File `.pys` Projects
-Local `.pys` modules can import `interface`, `Protocol`, `@dataclass`, and typed functions across files (see `examples/multi_file_app/`):
+### Multi-File `.pys` Projects & Relative Imports
+Local `.pys` packages support both absolute and relative imports (`from .models import Order`, `from ..shared import Pair`) across files (see `examples/multi_file_app/` and `examples/ai_order_pipeline/`):
 - `sabik check examples/multi_file_app` checks every module in the directory with cross-module stub resolution.
 - `sabik run examples/multi_file_app/main.pys` recursively stages and compiles imported local `.pys` modules (including C++20 native bridges) automatically, with or without `--embedded`.
 - `sabik emit-py examples/multi_file_app --out-dir dist/` exports standard `.py` and `.pyi` files for the directory.
@@ -104,7 +106,7 @@ If a `@pure` function transitively calls another function that reads files, acce
 
 ## 6. Native C++20 Loops & `par_range`
 
-Pure typed functions with numeric `for` loops over `range(...)`, `par_range(...)`, `i64_array`, `f64_array`, `memoryview`, scalar `interface`, or `list[Interface]` are compiled automatically to C++20 shared libraries and cached per region under `~/.sabik/cache/`:
+Pure typed functions with numeric `for` loops over `range(...)`, `par_range(...)`, `i64_array`, `f64_array`, `memoryview`, scalar `interface`, or `list[Interface]` — including `math.*` functions (`sqrt`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `fabs`, `floor`, `ceil`, `pow`, `hypot`), nested loops, and disjoint `out[i] = ...` writes inside `par_range` — are compiled automatically to C++20 shared libraries and cached per region under `~/.sabik/cache/`:
 
 ```python
 def sum_sq(n: int) -> int:

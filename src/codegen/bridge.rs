@@ -232,7 +232,7 @@ def _pys_buf_ptr(obj, slice_cls, expected_kind, writable):
         out.push_str(&format!(
             "        if _trap.status == 4: raise ValueError(f\"invalid value at {file_display}:{{_trap.pys_line}}:{{_trap.pys_col}}\")\n"
         ));
-        out.push_str("        return _res\n    return _wrapper\n");
+        out.push_str("        return _res\n    _wrapper.__name__ = _fb.__name__\n    _wrapper.__doc__ = _fb.__doc__\n    return _wrapper\n");
 
         bindings.push((
             spec.py_name.clone(),

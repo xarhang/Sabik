@@ -21,6 +21,8 @@ pub struct ModuleExportStub {
     pub classes: BTreeMap<String, BTreeMap<String, PysType>>,
     pub class_methods: BTreeMap<String, BTreeMap<String, FunctionSig>>,
     pub variables: BTreeMap<String, PysType>,
+    pub type_aliases: BTreeMap<String, PysType>,
+    pub enums: BTreeMap<String, PysType>,
 }
 
 /// On-demand `.pys` / `.py` / `.pyi` & `.venv` site-packages signature resolver.
@@ -43,7 +45,39 @@ impl StubLoader {
 
     /// Resolve an imported module name (e.g., `models` or `pkg.models`) to a `.pys`, `.pyi`, or `.py` file.
     pub fn find_module_file(&self, module_name: &str) -> Option<PathBuf> {
+        self.find_module_file_with_level(module_name, 0)
+    }
+
+    /// Resolve a module import supporting relative imports (`level >= 1`).
+    pub fn find_module_file_with_level(&self, module_name: &str, level: u32) -> Option<PathBuf> {
         let rel_path = module_name.replace('.', "/");
+        if level >= 1 {
+            let mut base = self.current_dir.clone();
+            for _ in 0..(level - 1) {
+                if !base.pop() {
+                    return None;
+                }
+            }
+            for ext in ["pys", "pyi", "py"] {
+                if rel_path.is_empty() {
+                    let pkg_init = base.join(format!("__init__.{ext}"));
+                    if pkg_init.is_file() {
+                        return Some(pkg_init);
+                    }
+                } else {
+                    let candidate = base.join(format!("{rel_path}.{ext}"));
+                    if candidate.is_file() {
+                        return Some(candidate);
+                    }
+                    let pkg_init = base.join(&rel_path).join(format!("__init__.{ext}"));
+                    if pkg_init.is_file() {
+                        return Some(pkg_init);
+                    }
+                }
+            }
+            return None;
+        }
+
         let mut search_roots = vec![self.current_dir.clone(), self.project_root.clone()];
         search_roots.extend(self.site_packages.iter().cloned());
 
@@ -64,7 +98,37 @@ impl StubLoader {
 
     /// Resolve a local workspace module (ignoring `.venv` site-packages) for multi-file `.pys` execution.
     pub fn find_local_pys_file(&self, module_name: &str) -> Option<PathBuf> {
+        self.find_local_pys_file_with_level(module_name, 0)
+    }
+
+    /// Resolve a local workspace `.pys` module supporting relative imports (`level >= 1`).
+    pub fn find_local_pys_file_with_level(&self, module_name: &str, level: u32) -> Option<PathBuf> {
         let rel_path = module_name.replace('.', "/");
+        if level >= 1 {
+            let mut base = self.current_dir.clone();
+            for _ in 0..(level - 1) {
+                if !base.pop() {
+                    return None;
+                }
+            }
+            if rel_path.is_empty() {
+                let pkg_init = base.join("__init__.pys");
+                if pkg_init.is_file() {
+                    return Some(pkg_init);
+                }
+            } else {
+                let candidate = base.join(format!("{rel_path}.pys"));
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+                let pkg_init = base.join(&rel_path).join("__init__.pys");
+                if pkg_init.is_file() {
+                    return Some(pkg_init);
+                }
+            }
+            return None;
+        }
+
         for root in [&self.current_dir, &self.project_root] {
             let candidate = root.join(format!("{rel_path}.pys"));
             if candidate.is_file() {
@@ -78,20 +142,30 @@ impl StubLoader {
         None
     }
 
-    /// Parse only top-level exported signatures (functions, interfaces, protocols, dataclasses, classes, vars).
+    /// Parse only top-level exported signatures (functions, interfaces, protocols, dataclasses, classes, enums, aliases, vars).
     pub fn load_module_stub(&self, module_name: &str) -> Option<ModuleExportStub> {
+        self.load_module_stub_with_level(module_name, 0)
+    }
+
+    /// Parse exported signatures with support for relative imports (`level >= 1`).
+    pub fn load_module_stub_with_level(
+        &self,
+        module_name: &str,
+        level: u32,
+    ) -> Option<ModuleExportStub> {
         let mut visited = HashSet::new();
-        self.load_module_stub_inner(module_name, &mut visited, 0)
+        self.load_module_stub_inner(module_name, level, &mut visited, 0)
     }
 
     fn load_module_stub_inner(
         &self,
         module_name: &str,
+        level: u32,
         visited: &mut HashSet<PathBuf>,
         depth: usize,
     ) -> Option<ModuleExportStub> {
         const MAX_STUB_IMPORT_DEPTH: usize = 4;
-        let path = self.find_module_file(module_name)?;
+        let path = self.find_module_file_with_level(module_name, level)?;
         if depth > MAX_STUB_IMPORT_DEPTH || !visited.insert(path.clone()) {
             return None;
         }
@@ -113,17 +187,30 @@ impl StubLoader {
             ..Default::default()
         };
 
+        let child_dir = stub
+            .path
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| self.current_dir.clone());
+        let child_loader = StubLoader::new(child_dir, self.project_root.clone());
         let mut imported_ifaces: BTreeMap<String, ObjectShape> = BTreeMap::new();
         let mut imported_protos: BTreeMap<String, ProtocolShape> = BTreeMap::new();
         let mut sig_buf = String::new();
         for stmt in &parsed.module.body {
             match stmt {
                 Stmt::ImportFrom(imp) => {
-                    if let Some(mod_id) = &imp.module {
-                        let dep_name = mod_id.to_string();
-                        if let Some(dep_stub) =
-                            self.load_module_stub_inner(&dep_name, visited, depth + 1)
-                        {
+                    let dep_name = imp
+                        .module
+                        .as_ref()
+                        .map(|m| m.to_string())
+                        .unwrap_or_default();
+                    if !dep_name.is_empty() || imp.level > 0 {
+                        if let Some(dep_stub) = child_loader.load_module_stub_inner(
+                            &dep_name,
+                            imp.level,
+                            visited,
+                            depth + 1,
+                        ) {
                             for alias in &imp.names {
                                 let orig = alias.name.to_string();
                                 let bind = alias
@@ -137,6 +224,28 @@ impl StubLoader {
                                 if let Some(pr) = dep_stub.protocols.get(&orig) {
                                     imported_protos.insert(bind.clone(), pr.clone());
                                 }
+                            }
+                        }
+                    }
+                }
+                Stmt::TypeAlias(ta) => {
+                    if let Expr::Name(n) = ta.name.as_ref() {
+                        let ty = quick_resolve_type(&ta.value, &[]);
+                        sig_buf.push_str(&format!("type {}={};", n.id, ty));
+                        stub.type_aliases.insert(n.id.to_string(), ty);
+                    }
+                }
+                Stmt::Assign(a) => {
+                    if a.targets.len() == 1 {
+                        if let (Expr::Name(n), Expr::Call(call)) = (&a.targets[0], a.value.as_ref())
+                        {
+                            if matches!(call.func.as_ref(), Expr::Name(fn_n) if fn_n.id.as_str() == "NewType")
+                                && call.arguments.args.len() == 2
+                            {
+                                let base = quick_resolve_type(&call.arguments.args[1], &[]);
+                                let nt = PysType::NewType(n.id.to_string(), Box::new(base));
+                                sig_buf.push_str(&format!("newtype {}={};", n.id, nt));
+                                stub.type_aliases.insert(n.id.to_string(), nt);
                             }
                         }
                     }
@@ -182,9 +291,23 @@ impl StubLoader {
                         _ => false,
                     });
 
+                    let enum_base = c.arguments.as_ref().and_then(|args| {
+                        args.args.iter().find_map(|a| match a {
+                            Expr::Name(n) if n.id.as_str() == "StrEnum" => Some(PysType::Str),
+                            Expr::Name(n) if n.id.as_str() == "IntEnum" => Some(PysType::Int),
+                            Expr::Name(n) if n.id.as_str() == "Enum" => Some(PysType::Any),
+                            _ => None,
+                        })
+                    });
+
                     let mut fields = Vec::new();
                     let mut attrs = BTreeMap::new();
                     let mut methods = BTreeMap::new();
+                    let cname_tmp = c.name.to_string();
+                    if let Some(val_ty) = &enum_base {
+                        attrs.insert("name".to_string(), PysType::Str);
+                        attrs.insert("value".to_string(), val_ty.clone());
+                    }
                     for body_stmt in &c.body {
                         match body_stmt {
                             Stmt::AnnAssign(aa) => {
@@ -199,6 +322,16 @@ impl StubLoader {
                                     attrs.insert(n.id.to_string(), ty);
                                 }
                             }
+                            Stmt::Assign(a) if enum_base.is_some() => {
+                                for t in &a.targets {
+                                    if let Expr::Name(n) = t {
+                                        attrs.insert(
+                                            n.id.to_string(),
+                                            PysType::Class(cname_tmp.clone()),
+                                        );
+                                    }
+                                }
+                            }
                             Stmt::FunctionDef(m) => {
                                 methods.insert(m.name.to_string(), extract_fn_sig(m, &[]));
                             }
@@ -206,7 +339,7 @@ impl StubLoader {
                         }
                     }
 
-                    let cname = c.name.to_string();
+                    let cname = cname_tmp;
                     if is_iface || is_typed_dict {
                         let shape = ObjectShape {
                             name: cname.clone(),
@@ -224,7 +357,10 @@ impl StubLoader {
                         sig_buf.push_str(&format!("proto {}:{};", cname, proto.methods.len()));
                         stub.protocols.insert(cname, proto);
                     } else {
-                        if is_dataclass {
+                        if let Some(val_ty) = enum_base {
+                            stub.enums.insert(cname.clone(), val_ty);
+                            sig_buf.push_str(&format!("enum {}:{};", cname, attrs.len()));
+                        } else if is_dataclass {
                             let shape = ObjectShape {
                                 name: cname.clone(),
                                 is_inline: false,

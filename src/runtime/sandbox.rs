@@ -616,14 +616,32 @@ fn push_unique_path(list: &mut Vec<PathBuf>, p: PathBuf) {
 
 #[cfg(target_os = "macos")]
 fn push_ancestors(list: &mut Vec<PathBuf>, p: &Path) {
+    if !p.is_absolute() {
+        return;
+    }
     let mut cur = p.parent();
     while let Some(dir) = cur {
-        if dir.as_os_str().is_empty() {
+        if dir.as_os_str().is_empty() || !dir.is_absolute() {
             break;
         }
         push_unique_path(list, dir.to_path_buf());
         cur = dir.parent();
     }
+}
+
+#[cfg(target_os = "macos")]
+fn resolve_non_canon_exe(bin: &Path) -> Option<PathBuf> {
+    if bin.is_absolute() {
+        return Some(bin.to_path_buf());
+    }
+    let path_env = std::env::var("PATH").ok()?;
+    for dir in path_env.split(':') {
+        let cand = Path::new(dir).join(bin);
+        if cand.is_absolute() && cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
 }
 
 #[cfg(target_os = "macos")]
@@ -649,35 +667,54 @@ fn build_macos_sandbox_cmd(
 (allow file-write* (literal \"/dev/null\"))\n",
     );
 
-    // Restrict `process-exec` strictly to the Python interpreter & its prefix (blocks /bin/sh, curl, osascript, etc.)
+    // Restrict `process-exec` strictly to absolute Python paths & prefixes (Seatbelt rejects relative paths!).
     let mut py_execs = Vec::new();
-    push_unique_path(&mut py_execs, python_bin.to_path_buf());
-    push_unique_path(&mut py_execs, py_bin_resolved.to_path_buf());
+    if let Some(nc) = resolve_non_canon_exe(python_bin) {
+        if nc.is_absolute() {
+            push_unique_path(&mut py_execs, nc);
+        }
+    }
+    if py_bin_resolved.is_absolute() {
+        push_unique_path(&mut py_execs, py_bin_resolved.to_path_buf());
+    }
     let mut py_prefixes = Vec::new();
     for b in &py_execs {
         if let Some(prefix) = b.parent().and_then(|p| p.parent()) {
-            if prefix != Path::new("/") && prefix != Path::new("/usr") {
+            if prefix.is_absolute() && prefix != Path::new("/") && prefix != Path::new("/usr") {
                 push_unique_path(&mut py_prefixes, prefix.to_path_buf());
             }
         }
     }
 
-    // Read/write allowlists (both raw and canonicalized paths to handle /var -> /private/var symlinks)
-    let mut rw_dirs = vec![sbx_dir.to_path_buf()];
+    // Read/write allowlists (both raw and canonicalized absolute paths to handle /var -> /private/var symlinks)
+    let mut rw_dirs = Vec::new();
+    if sbx_dir.is_absolute() {
+        push_unique_path(&mut rw_dirs, sbx_dir.to_path_buf());
+    }
     if let Ok(canon) = std::fs::canonicalize(sbx_dir) {
-        push_unique_path(&mut rw_dirs, canon);
+        if canon.is_absolute() {
+            push_unique_path(&mut rw_dirs, canon);
+        }
     }
     for p in &policy.allow_write {
-        push_unique_path(&mut rw_dirs, p.clone());
+        if p.is_absolute() {
+            push_unique_path(&mut rw_dirs, p.clone());
+        }
         if let Ok(canon) = std::fs::canonicalize(p) {
-            push_unique_path(&mut rw_dirs, canon);
+            if canon.is_absolute() {
+                push_unique_path(&mut rw_dirs, canon);
+            }
         }
     }
     let mut ro_dirs = Vec::new();
     for p in &policy.allow_read {
-        push_unique_path(&mut ro_dirs, p.clone());
+        if p.is_absolute() {
+            push_unique_path(&mut ro_dirs, p.clone());
+        }
         if let Ok(canon) = std::fs::canonicalize(p) {
-            push_unique_path(&mut ro_dirs, canon);
+            if canon.is_absolute() {
+                push_unique_path(&mut ro_dirs, canon);
+            }
         }
     }
 
@@ -699,14 +736,16 @@ fn build_macos_sandbox_cmd(
         sb.push_str(")\n");
     }
 
-    sb.push_str("(allow process-exec");
-    for b in &py_execs {
-        sb.push_str(&format!(" (literal {})", escape_seatbelt_str(b)));
+    if !py_execs.is_empty() || !py_prefixes.is_empty() {
+        sb.push_str("(allow process-exec");
+        for b in &py_execs {
+            sb.push_str(&format!(" (literal {})", escape_seatbelt_str(b)));
+        }
+        for pf in &py_prefixes {
+            sb.push_str(&format!(" (subpath {})", escape_seatbelt_str(pf)));
+        }
+        sb.push_str(")\n");
     }
-    for pf in &py_prefixes {
-        sb.push_str(&format!(" (subpath {})", escape_seatbelt_str(pf)));
-    }
-    sb.push_str(")\n");
 
     for pf in &py_prefixes {
         sb.push_str(&format!(
@@ -735,7 +774,10 @@ fn build_macos_sandbox_cmd(
     let _ = std::fs::write(&profile_path, sb);
     if Path::new("/usr/bin/sandbox-exec").is_file() {
         let mut c = Command::new("/usr/bin/sandbox-exec");
-        c.arg("-f").arg(&profile_path).arg(py_bin_resolved);
+        c.arg("-f")
+            .arg(&profile_path)
+            .arg("--")
+            .arg(py_bin_resolved);
         c
     } else {
         Command::new(py_bin_resolved)

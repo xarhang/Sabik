@@ -1,25 +1,25 @@
-# PyStrict (`pys`) CLI Reference
+# Sabik (`sabik`) CLI Reference
 
-## `pys check`
+## `sabik check`
 Statically type-check a `.pys` or `.py` file.
 
 ```bash
-pys check <file> [--json] [--fix] [--strict]
-pys check --stdin --as <virtual_path.pys> [--json] [--strict]
+sabik check <file> [--json] [--fix] [--strict]
+sabik check --stdin --as <virtual_path.pys> [--json] [--strict]
 ```
 
 - `--json` — emit structured JSON diagnostics (`status`, `file`, `diagnostics[]` with `line`, `column`, `code`, `message`, `suggested_fix`, `fix_patch`).
 - `--fix` — apply deterministic `FixPatch` edits in-place.
 - `--stdin --as <path>` — check source from stdin without writing a temporary file.
-- `--strict` — enforce strict `.pys` rules on a `.py` file even without `# pys: strict`.
+- `--strict` — enforce strict `.pys` rules on a `.py` file even without `# sabik: strict`.
 
 ---
 
-## `pys run`
+## `sabik run`
 Compile and execute a `.pys` or `.py` file.
 
 ```bash
-pys run <file> [--strict] [--embedded] [--sandbox [SANDBOX FLAGS]] [-- <script args>]
+sabik run <file> [--strict] [--embedded] [--sandbox [SANDBOX FLAGS]] [-- <script args>]
 ```
 
 - `--embedded` — run in-process via embedded CPython (`PyO3`), enabling the `sys.meta_path` multi-file `.pys` import hook and `pys_native` Rust stdlib shims.
@@ -32,67 +32,67 @@ pys run <file> [--strict] [--embedded] [--sandbox [SANDBOX FLAGS]] [-- <script a
   - `--max-mem-mb <mb>` (default `512`)
 
 Environment variables:
-- `PYS_NO_CXX=1` — disable C++20 compilation and force Tier-3 Python fallback.
+- `SABIK_NO_CXX=1` — disable C++20 compilation and force Tier-3 Python fallback.
 
 ---
 
-## `pys test`
+## `sabik test`
 Discover and run `test_*.pys` and `test_*.py` suites, or run the deterministic type-directed fuzzer.
 
 ```bash
-pys test [target] [--json] [--fuzz]
+sabik test [target] [--json] [--fuzz]
 ```
 
 - `--fuzz` — generate edge-case inputs (`0`, `-1`, `INT64_MAX`, `NaN`, empty strings, Unicode) for pure typed functions and check for unexpected crashes.
 
 ---
 
-## `pys explain` & `pys inspect`
+## `sabik explain` & `sabik inspect`
 Inspect compilation decisions and generated code.
 
 ```bash
-pys explain <file> [--json]
-pys inspect <file> --target py|cpp
+sabik explain <file> [--json]
+sabik inspect <file> --target py|cpp
 ```
 
 ---
 
-## `pys emit-py`
-Export plain `.py` and `.pyi` files with zero PyStrict runtime dependency.
+## `sabik emit-py`
+Export plain `.py` and `.pyi` files with zero Sabik runtime dependency.
 
 ```bash
-pys emit-py <file> [--out-dir <dir>]
+sabik emit-py <file> [--out-dir <dir>]
 ```
 
 ---
 
-## `pys build`
+## `sabik build`
 Bundle a `.pys` or `.py` script (and any compiled native `.so` regions) into a self-contained executable.
 
 ```bash
-pys build <file> [-o <output>] [--target-cpu portable|native]
+sabik build <file> [-o <output>] [--target-cpu portable|native]
 ```
 
 ---
 
-## `pys context`, `pys schema`, `pys mcp`, `pys docs`
+## `sabik context`, `sabik schema`, `sabik mcp`, `sabik docs`
 Tooling for editors and coding agents.
 
 ```bash
-pys context <file>[:<symbol>] [--json]
-pys schema <file> --target mcp|openai|gemini
-pys mcp
-pys docs [--llm]
+sabik context <file>[:<symbol>] [--json]
+sabik schema <file> --target mcp|openai|gemini
+sabik mcp
+sabik docs [--llm]
 ```
 
 ---
 
-## `pys lsp`, `pys fmt`, `pys add`, `pys init`
+## `sabik lsp`, `sabik fmt`, `sabik add`, `sabik init`
 Project workflow utilities.
 
 ```bash
-pys lsp                         # Start incremental stdio Language Server
-pys fmt <file> [--check]        # Format .pys / .py source
-pys add <pkg1> [pkg2...]        # Install packages into .venv via uv or pip
-pys init [dir] [--force]        # Scaffold pys.toml, .vscode/settings.json, .mcp.json, AGENTS.md
+sabik lsp                         # Start incremental stdio Language Server
+sabik fmt <file> [--check]        # Format .pys / .py source
+sabik add <pkg1> [pkg2...]        # Install packages into .venv via uv or pip
+sabik init [dir] [--force]        # Scaffold sabik.toml, .vscode/settings.json, .mcp.json, AGENTS.md
 ```

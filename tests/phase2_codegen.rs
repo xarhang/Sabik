@@ -1,8 +1,8 @@
-use pystrict::codegen::compiler::{compile_or_load_region, detect_cxx};
-use pystrict::codegen::cpp_gen::generate_cpp_regions;
-use pystrict::frontend::compile_source;
-use pystrict::project::config::TargetCpu;
-use pystrict::runtime::executor::execute_file;
+use sabik::codegen::compiler::{compile_or_load_region, detect_cxx};
+use sabik::codegen::cpp_gen::generate_cpp_regions;
+use sabik::frontend::compile_source;
+use sabik::project::config::TargetCpu;
+use sabik::runtime::executor::execute_file;
 use std::path::Path;
 
 #[test]

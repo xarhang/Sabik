@@ -1,15 +1,15 @@
-use pystrict::codegen::compiler::{compile_or_load_region, detect_cxx};
-use pystrict::codegen::cpp_gen::generate_cpp_regions;
-use pystrict::diagnostics::ErrorCode;
-use pystrict::frontend::compile_source;
-use pystrict::project::config::TargetCpu;
-use pystrict::runtime::executor::execute_file;
-use pystrict::runtime::sandbox::{execute_in_sandbox, SandboxPolicy};
+use sabik::codegen::compiler::{compile_or_load_region, detect_cxx};
+use sabik::codegen::cpp_gen::generate_cpp_regions;
+use sabik::diagnostics::ErrorCode;
+use sabik::frontend::compile_source;
+use sabik::project::config::TargetCpu;
+use sabik::runtime::executor::execute_file;
+use sabik::runtime::sandbox::{execute_in_sandbox, SandboxPolicy};
 use std::path::Path;
 use std::process::Command;
 
 fn pys_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_pys")
+    env!("CARGO_BIN_EXE_sabik")
 }
 
 // ============================================================================

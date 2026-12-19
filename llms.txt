@@ -1,11 +1,11 @@
-# PyStrict (`pys`) — Language & CLI Reference
+# Sabik (`sabik`) — Language & CLI Reference
 
-> Full reference: run `pys docs --llm-full` or read `llms-full.txt`.
+> Full reference: run `sabik docs --llm-full` or read `llms-full.txt`.
 
 ## Overview
-PyStrict (`pys`) is a strict static type checker and hybrid C++20 hot-loop compiler for Python 3.12+ (parsed with a Python 3.14 grammar).
+Sabik (`sabik`) is a strict static type checker and hybrid C++20 hot-loop compiler for Python 3.12+ (parsed with a Python 3.14 grammar).
 - `.pys` files enforce strict static typing with `interface`, inline `{ key: type }` annotations, and an auto-imported prelude.
-- `.py` files run unchanged (add `# pys: strict` near the top or pass `--strict` to opt in).
+- `.py` files run unchanged (add `# sabik: strict` near the top or pass `--strict` to opt in).
 
 ## `.pys` Language Rules
 1. **Auto-Prelude (no imports required in `.pys`):**
@@ -30,7 +30,7 @@ PyStrict (`pys`) is a strict static type checker and hybrid C++20 hot-loop compi
    - `T | None` and unions narrow cleanly inside `if x is not None:`, `if x is None: return ...`, and `if isinstance(x, T):`.
    - Supports `Literal[...]` (runtime `E009` + JSON Schema `enum`), `TypeVar`/`Generic`/PEP 695 `def f[T]`, `Protocol` structural checks, `@dataclass` constructors/inheritance, and class methods.
    - `async def` returns `Awaitable[T]`; `await x` verifies awaitability and unwraps `T`.
-   - Multi-file local `.pys` imports auto-stage and compile C++20 bridges under `pys run main.pys`.
+   - Multi-file local `.pys` imports auto-stage and compile C++20 bridges under `sabik run main.pys`.
 5. **Typed Buffers & Boundary Parsing:**
    - `i64_array([...])`, `f64_array([...])`, and 64-bit C-contiguous `memoryview` / NumPy buffers pass zero-copy to native C++20 loops.
    - `parse_json[T](raw)` validates `interface`, `dict[K, V]`, `list[T]`, `T | None`, and primitives (`E009` on mismatch; uses Rust `serde_json` under `--embedded`).
@@ -41,16 +41,16 @@ PyStrict (`pys`) is a strict static type checker and hybrid C++20 hot-loop compi
    - `for i in par_range(n):` rejects shared mutations, aliased writes, and non-`@fast_math` float reductions (`E012`).
 
 ## CLI Commands
-- `pys docs [--llm | --llm-full]` — print concise or complete AI-readable docs.
-- `pys check <file|dir> [--json] [--fix] [--stdin --as <path>] [--strict]` — static check / JSON diagnostics / auto-fix / stdin virtual check.
-- `pys run <file> [--strict] [--embedded] [--sandbox --allow-read=... --allow-net]` — hybrid C++20 + CPython runner (auto-stages multi-file local `.pys` deps, optional embedded PyO3 or Linux sandbox).
-- `pys test [path] [--json] [--fuzz]` — type-check and run `test_*.pys` / `test_*.py`, or run edge-case fuzzer.
-- `pys explain <file> [--json]` — show execution tiers, inferred effects, and fallback reasons.
-- `pys inspect <file> --target py|cpp` — print generated Python or C++20 code.
-- `pys context <file[:symbol]> [--json]` — extract AST symbol slice, dependency signatures, and caller blast radius.
-- `pys schema <file> --target mcp|openai|gemini` — emit JSON Schemas.
-- `pys emit-py <file|dir> [--out-dir <dir>]` — export standalone `.py` and `.pyi`.
-- `pys fmt <file> [--check]` / `pys add <pkg...>` / `pys build <file> -o <out>` / `pys init [dir]` / `pys mcp` / `pys lsp`.
+- `sabik docs [--llm | --llm-full]` — print concise or complete AI-readable docs.
+- `sabik check <file|dir> [--json] [--fix] [--stdin --as <path>] [--strict]` — static check / JSON diagnostics / auto-fix / stdin virtual check.
+- `sabik run <file> [--strict] [--embedded] [--sandbox --allow-read=... --allow-net]` — hybrid C++20 + CPython runner (auto-stages multi-file local `.pys` deps, optional embedded PyO3 or Linux sandbox).
+- `sabik test [path] [--json] [--fuzz]` — type-check and run `test_*.pys` / `test_*.py`, or run edge-case fuzzer.
+- `sabik explain <file> [--json]` — show execution tiers, inferred effects, and fallback reasons.
+- `sabik inspect <file> --target py|cpp` — print generated Python or C++20 code.
+- `sabik context <file[:symbol]> [--json]` — extract AST symbol slice, dependency signatures, and caller blast radius.
+- `sabik schema <file> --target mcp|openai|gemini` — emit JSON Schemas.
+- `sabik emit-py <file|dir> [--out-dir <dir>]` — export standalone `.py` and `.pyi`.
+- `sabik fmt <file> [--check]` / `sabik add <pkg...>` / `sabik build <file> -o <out>` / `sabik init [dir]` / `sabik mcp` / `sabik lsp`.
 
 ## Error Codes
 `E001` TypeMismatch · `E002` IncompatibleReassignment · `E003` MissingTypeAnnotation · `E004` InterfaceFieldError · `E005` UndefinedSymbol · `E006` ArityMismatch · `E007` InvalidSubscript · `E008` SyntaxError · `E009` RuntimeValidationError · `E010` ImportResolutionError · `E011` CapabilityViolation · `E012` ParallelSafetyError

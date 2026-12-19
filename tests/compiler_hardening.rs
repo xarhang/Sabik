@@ -1,13 +1,13 @@
-use pystrict::backend_py::formatter::format_pys_source;
-use pystrict::diagnostics::ErrorCode;
-use pystrict::frontend::compile_source;
-use pystrict::frontend::preprocessor::preprocess_pys;
-use pystrict::source_map::SourceMap;
+use sabik::backend_py::formatter::format_pys_source;
+use sabik::diagnostics::ErrorCode;
+use sabik::frontend::compile_source;
+use sabik::frontend::preprocessor::preprocess_pys;
+use sabik::source_map::SourceMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn pys_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_pys")
+    env!("CARGO_BIN_EXE_sabik")
 }
 
 // ============================================================================
@@ -483,10 +483,7 @@ def read_and_dial(path: str) -> str:
 #[test]
 fn conformance_cli_missing_file_returns_nonzero_exit_code() {
     let out = Command::new(pys_bin())
-        .args([
-            "check",
-            "/tmp/definitely_nonexistent_pystrict_file_12345.pys",
-        ])
+        .args(["check", "/tmp/definitely_nonexistent_sabik_file_12345.pys"])
         .output()
         .unwrap();
     assert!(
@@ -495,7 +492,7 @@ fn conformance_cli_missing_file_returns_nonzero_exit_code() {
     );
 
     let run_out = Command::new(pys_bin())
-        .args(["run", "/tmp/definitely_nonexistent_pystrict_file_12345.pys"])
+        .args(["run", "/tmp/definitely_nonexistent_sabik_file_12345.pys"])
         .output()
         .unwrap();
     assert!(

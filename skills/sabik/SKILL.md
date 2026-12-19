@@ -1,22 +1,22 @@
 ---
-name: pystrict
-description: Use when writing, checking, debugging, optimizing, or sandboxing `.pys` or `.py` files with PyStrict (`pys`)—including `interface` declarations, inline `{ key: type }` annotations, `parse_json[T]`, `@pure`/`@allow` capabilities, `par_range` parallel C++20 loops, `pys check --json`/`--stdin`, `pys mcp`, and `pys run --sandbox`.
+name: sabik
+description: Use when writing, checking, debugging, optimizing, or sandboxing `.pys` or `.py` files with Sabik (`sabik`)—including `interface` declarations, inline `{ key: type }` annotations, `parse_json[T]`, `@pure`/`@allow` capabilities, `par_range` parallel C++20 loops, `sabik check --json`/`--stdin`, `sabik mcp`, and `sabik run --sandbox`.
 ---
 
-# PyStrict (`pys`) Agent Skill
+# Sabik (`sabik`) Agent Skill
 
-You are working with **PyStrict (`pys`)**, a strict-typed Python superset (`.pys`) and shared-HIR toolchain (`HirModule`) that runs alongside standard `.py`, `.venv`, `uv`, NumPy, and FastAPI without lock-in.
+You are working with **Sabik (`sabik`)**, a strict-typed Python superset (`.pys`) and shared-HIR toolchain (`HirModule`) that runs alongside standard `.py`, `.venv`, `uv`, NumPy, and FastAPI without lock-in.
 
-> **Important:** AI coding agents do **not** need the VS Code extension to catch errors or analyze performance. Use `pys` CLI (`--json`, `--stdin`, `--fix`) or `pys mcp` (`check_virtual`) directly.
+> **Important:** AI coding agents do **not** need the VS Code extension to catch errors or analyze performance. Use `sabik` CLI (`--json`, `--stdin`, `--fix`) or `sabik mcp` (`sabik_check_virtual`) directly.
 
 ---
 
 ## 1. Core Scope & Decision Rules
 
-- **Use `.pys` (or `# pys: strict` on line 1 of `.py`) when:** writing new compute/AI-tool/pipeline modules that benefit from strict static types, `interface` contracts shared across static checking + `parse_json[T]` + `pys schema`, transitive `@pure`/`@allow` capability guards, or BigInt-safe C++20 numeric loops.
-- **Keep standard `.py` untouched when:** running existing scripts or I/O-bound framework code (FastAPI/Django handlers); `pys run <file.py>` executes standard `.py` normally.
-- **Zero lock-in:** Export any `.pys` module back to standard Python + stubs anytime with `pys emit-py <file.pys> --out-dir dist/`.
-- **Avoid hype or wrong assumptions:** PyStrict is **not** a blanket JIT for untyped framework code, does not accelerate I/O/network calls, and restricts `pys run --sandbox` kernel isolation (`Landlock` + `Seccomp-BPF`) to Linux (`x86_64` / `aarch64`).
+- **Use `.pys` (or `# sabik: strict` on line 1 of `.py`) when:** writing new compute/AI-tool/pipeline modules that benefit from strict static types, `interface` contracts shared across static checking + `parse_json[T]` + `sabik schema`, transitive `@pure`/`@allow` capability guards, or BigInt-safe C++20 numeric loops.
+- **Keep standard `.py` untouched when:** running existing scripts or I/O-bound framework code (FastAPI/Django handlers); `sabik run <file.py>` executes standard `.py` normally.
+- **Zero lock-in:** Export any `.pys` module back to standard Python + stubs anytime with `sabik emit-py <file.pys> --out-dir dist/`.
+- **Avoid hype or wrong assumptions:** Sabik is **not** a blanket JIT for untyped framework code, does not accelerate I/O/network calls, and restricts `sabik run --sandbox` kernel isolation (`Landlock` + `Seccomp-BPF`) to Linux (`x86_64` / `aarch64`).
 
 ---
 
@@ -24,33 +24,33 @@ You are working with **PyStrict (`pys`)**, a strict-typed Python superset (`.pys
 
 1. **Load language spec once if unfamiliar:**
    ```bash
-   pys docs --llm          # compact (<2,000 tokens)
-   pys docs --llm-full     # complete single-file spec
+   sabik docs --llm          # compact (<2,000 tokens)
+   sabik docs --llm-full     # complete single-file spec
    ```
 2. **Slice minimal AST context instead of reading large files whole:**
    ```bash
-   pys context <file>:<symbol> --json
+   sabik context <file>:<symbol> --json
    ```
 3. **Validate candidate edits in memory BEFORE writing to disk:**
-   - Via MCP (`pys mcp`): call `check_virtual` with `{ "path": "app.pys", "source": "..." }` to get unified **Type + `FixPatch` + `@pure` Effects + C++20 Execution Tier** feedback in RAM.
+   - Via MCP (`sabik mcp`): call `check_virtual` with `{ "path": "app.pys", "source": "..." }` to get unified **Type + `FixPatch` + `@pure` Effects + C++20 Execution Tier** feedback in RAM.
    - Or via CLI:
      ```bash
-     pys check --stdin --as path/to/file.pys --json < candidate.pys
+     sabik check --stdin --as path/to/file.pys --json < candidate.pys
      ```
 4. **Apply deterministic fixes & re-check:**
    ```bash
-   pys check <file> --fix
-   pys check <file> --json
+   sabik check <file> --fix
+   sabik check <file> --json
    ```
 5. **Verify native C++20 compilation tiers & spot marshaling cliffs:**
    ```bash
-   pys explain <file> --json
+   sabik explain <file> --json
    ```
    Look for unintended drops from `native-simd-nogil` / `native-scalar` down to `python-fallback`.
 6. **Run safely or fuzz boundaries:**
    ```bash
-   pys run --sandbox --max-time-ms 3000 --max-mem-mb 256 <file>
-   pys test <file> --fuzz --json
+   sabik run --sandbox --max-time-ms 3000 --max-mem-mb 256 <file>
+   sabik test <file> --fuzz --json
    ```
 
 ---
@@ -82,13 +82,13 @@ No `from typing import ...` is required in `.pys`. The built-in prelude provides
   - Supports `Literal[...]` (checked statically, validated at runtime with `E009`, exported as JSON Schema `"enum"`), `TypeVar("T")` / `Generic` / PEP 695 `def f[T]`, structural `Protocol` matching, `@dataclass` synthesized constructors/inheritance, and class method checking.
   - `async def` functions produce `Awaitable[T]`; `await expr` unwraps `T`.
 - **Multi-file `.pys` projects:**
-  - `pys check <dir>` checks all `.pys` (and strict `.py`) files in a project with cross-module `interface` and `Protocol` stub resolution.
-  - `pys run main.pys` automatically stages and compiles imported local `.pys` modules (including C++20 native bridges) with or without `--embedded`.
-  - `pys emit-py <dir> --out-dir dist/` exports plain `.py` + `.pyi` files across a directory.
+  - `sabik check <dir>` checks all `.pys` (and strict `.py`) files in a project with cross-module `interface` and `Protocol` stub resolution.
+  - `sabik run main.pys` automatically stages and compiles imported local `.pys` modules (including C++20 native bridges) with or without `--embedded`.
+  - `sabik emit-py <dir> --out-dir dist/` exports plain `.py` + `.pyi` files across a directory.
 - **Untrusted boundary validation & JSON Schema:**
   ```python
   user: User = parse_json[User](raw_json_str)     # validates recursively (E009 on mismatch)
-  tool_schema = schema_of[User]()                 # or `pys schema <file> --target mcp|openai|gemini`
+  tool_schema = schema_of[User]()                 # or `sabik schema <file> --target mcp|openai|gemini`
   ```
 - **Static capabilities (`@pure` / `@allow`):**
   - `@pure` forbids transitive `fs_read`, `fs_write`, `net`, `env`, `subprocess`, `ffi_ctypes`, `dynamic_exec` (`E011`).
@@ -98,7 +98,7 @@ No `from typing import ...` is required in `.pys`. The built-in prelude provides
 
 ## 4. Keeping Compute Loops in Native C++20 (`native-simd-nogil` / `native-scalar`)
 
-When a pure typed loop unexpectedly reports `python-fallback` in `pys explain`:
+When a pure typed loop unexpectedly reports `python-fallback` in `sabik explain`:
 - Ensure the function is pure (no `print`, file I/O, globals, `eval`, or `ctypes`) and actually contains a `for` or `while` loop over concrete scalar types (`int`, `float`, `bool`, ASCII `str`), `range`, `par_range`, `i64_array`, `f64_array`, 64-bit C-contiguous `memoryview`/NumPy buffers, scalar `interface`, or `list[Interface]`.
 - Replace boxed `list[int]` / `list[float]` loop parameters with `i64_array([...])` / `f64_array([...])` when avoiding per-element Python boxing overhead.
 - Inside `for i in par_range(n):`, avoid shared container mutations, indexed outer writes (`E012`), and floating-point reductions without explicit `@fast_math`.
@@ -112,13 +112,13 @@ When a pure typed loop unexpectedly reports `python-fallback` in `pys explain`:
 |---|---|---|
 | `E001` | `TypeMismatch` | Match return/arg/binary/`await` type |
 | `E002` | `IncompatibleReassignment` | Keep variable type consistent or widen annotation (`int \| None`) |
-| `E003` | `MissingTypeAnnotation` | Add parameter/return annotation or run `pys check <file> --fix` |
+| `E003` | `MissingTypeAnnotation` | Add parameter/return annotation or run `sabik check <file> --fix` |
 | `E004` | `InterfaceFieldError` | Supply missing required `interface` field or fix field type |
 | `E005` | `UndefinedSymbol` | Define variable/import or fix typo |
 | `E006` | `ArityMismatch` | Pass exact positional argument count |
 | `E007` | `InvalidSubscript` | Use valid `interface` field key or valid index type |
 | `E008` | `SyntaxError` | Fix Python 3.14 syntax error |
 | `E009` | `RuntimeValidationError` | External payload failed `parse_json[T]` schema check |
-| `E010` | `ImportResolutionError` | Check module path or `.venv` install (`pys add`) |
+| `E010` | `ImportResolutionError` | Check module path or `.venv` install (`sabik add`) |
 | `E011` | `CapabilityViolation` | Remove side effect from `@pure` call chain or annotate `@allow(...)` |
 | `E012` | `ParallelSafetyError` | Make `par_range` accumulation a pure local reduction (add `@fast_math` only if float rounding drift is acceptable) |

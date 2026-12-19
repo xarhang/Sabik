@@ -4,6 +4,9 @@ use std::process::Command;
 /// Dynamically resolve `libpython3.x.so` when `-dev` symlink is absent on Linux
 /// by querying `python3` `sysconfig` (`LIBDIR`, `LDLIBRARY`, `INSTSONAME`).
 fn main() {
+    if std::env::var_os("CARGO_FEATURE_EMBEDDED").is_none() {
+        return;
+    }
     println!("cargo:rerun-if-env-changed=PYO3_PYTHON");
     let default_py = if cfg!(windows) { "python" } else { "python3" };
     let py = std::env::var("PYO3_PYTHON").unwrap_or_else(|_| default_py.to_string());

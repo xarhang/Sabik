@@ -28,7 +28,7 @@ pub struct ProjectConfig {
 }
 
 fn default_project_name() -> String {
-    "pystrict-project".to_string()
+    "sabik-project".to_string()
 }
 
 fn default_python_version() -> String {
@@ -53,7 +53,7 @@ impl Default for ProjectConfig {
     }
 }
 
-/// Detect `# pys: strict` pragma within the top 10 lines of a `.py` file.
+/// Detect `# sabik: strict` or `# pys: strict` pragma within the top 10 lines of a `.py` file.
 pub fn has_strict_pragma(source: &str) -> bool {
     for line in source.lines().take(10) {
         let trimmed = line.trim();
@@ -66,7 +66,7 @@ pub fn has_strict_pragma(source: &str) -> bool {
                 .filter(|c| !c.is_whitespace())
                 .collect::<String>()
                 .to_lowercase();
-            if normalized.contains("pys:strict") {
+            if normalized.contains("sabik:strict") || normalized.contains("pys:strict") {
                 return true;
             }
         }
@@ -74,7 +74,7 @@ pub fn has_strict_pragma(source: &str) -> bool {
     false
 }
 
-/// Locate nearest `pys.toml` walking upward from `start`.
+/// Locate nearest `sabik.toml` (falling back to legacy `pys.toml`) walking upward from `start`.
 pub fn discover_project(start: &Path) -> (PathBuf, ProjectConfig) {
     let dir = if start.is_file() {
         start.parent().unwrap_or_else(|| Path::new("."))
@@ -83,14 +83,16 @@ pub fn discover_project(start: &Path) -> (PathBuf, ProjectConfig) {
     };
     let mut cur = dir.to_path_buf();
     loop {
-        let manifest = cur.join("pys.toml");
-        if manifest.is_file() {
-            if let Ok(text) = std::fs::read_to_string(&manifest) {
-                if let Ok(cfg) = toml::from_str::<ProjectConfig>(&text) {
-                    return (cur, cfg);
+        for manifest_name in ["sabik.toml", "pys.toml"] {
+            let manifest = cur.join(manifest_name);
+            if manifest.is_file() {
+                if let Ok(text) = std::fs::read_to_string(&manifest) {
+                    if let Ok(cfg) = toml::from_str::<ProjectConfig>(&text) {
+                        return (cur, cfg);
+                    }
                 }
+                return (cur, ProjectConfig::default());
             }
-            return (cur, ProjectConfig::default());
         }
         if !cur.pop() {
             break;

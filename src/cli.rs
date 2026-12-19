@@ -24,9 +24,9 @@ use std::process::ExitCode;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "pys",
+    name = "sabik",
     version,
-    about = "PyStrict — AI-Native Strict-Typed Python Superset, Hybrid C++20 Compiler & Capability Sandbox"
+    about = "Sabik — AI-Native Strict-Typed Python Superset (.pys), Hybrid C++20 Compiler & Capability Sandbox"
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -137,7 +137,7 @@ pub enum Commands {
         #[arg(long)]
         out_dir: Option<PathBuf>,
     },
-    /// Scaffold `pys.toml`, `.vscode/settings.json`, `.mcp.json`, and `AGENTS.md`
+    /// Scaffold `sabik.toml`, `.vscode/settings.json`, `.mcp.json`, and `AGENTS.md`
     Init {
         #[arg(default_value = ".")]
         dir: PathBuf,
@@ -686,7 +686,7 @@ pub fn run_cli() -> ExitCode {
             } else if llm {
                 print!("{}", LLMS_SPEC);
             } else {
-                println!("PyStrict (`pys`) CLI Reference:\n");
+                println!("Sabik (`sabik`) CLI Reference:\n");
                 print!("{}", LLMS_SPEC);
             }
             ExitCode::SUCCESS

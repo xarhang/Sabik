@@ -66,8 +66,8 @@ function handleRpcMessage(msg) {
         d.severity === 2
           ? vscode.DiagnosticSeverity.Warning
           : vscode.DiagnosticSeverity.Error;
-      const diag = new vscode.Diagnostic(range, d.message || "PyStrict error", sev);
-      diag.source = d.source || "pystrict";
+      const diag = new vscode.Diagnostic(range, d.message || "Sabik error", sev);
+      diag.source = d.source || "sabik";
       if (d.code) {
         diag.code = d.code;
       }
@@ -105,18 +105,18 @@ function consumeBuffer() {
 }
 
 function startLsp(context) {
-  const cfg = vscode.workspace.getConfiguration("pystrict");
+  const cfg = vscode.workspace.getConfiguration("sabik");
   if (!cfg.get("lsp.enable", true)) {
     return;
   }
-  const pysPath = cfg.get("lsp.path", "pys");
+  const pysPath = cfg.get("lsp.path", "sabik");
   try {
     clientProc = spawn(pysPath, ["lsp"], { stdio: ["pipe", "pipe", "pipe"] });
   } catch (err) {
     if (!warnedMissing) {
       warnedMissing = true;
       vscode.window.showWarningMessage(
-        `PyStrict LSP could not start '${pysPath}': ${err.message}`
+        `Sabik LSP could not start '${pysPath}': ${err.message}`
       );
     }
     clientProc = null;
@@ -127,7 +127,7 @@ function startLsp(context) {
     if (!warnedMissing) {
       warnedMissing = true;
       vscode.window.showWarningMessage(
-        `PyStrict binary '${pysPath}' not found for LSP diagnostics (${err.message}). Configure 'pystrict.lsp.path' or add 'pys' to PATH.`
+        `Sabik binary '${pysPath}' not found for LSP diagnostics (${err.message}). Configure 'sabik.lsp.path' or add 'sabik' to PATH.`
       );
     }
     clientProc = null;
@@ -158,11 +158,11 @@ function startLsp(context) {
   }).then(() => {
     sendNotification("initialized", {});
     for (const doc of vscode.workspace.textDocuments) {
-      if (doc.languageId === "pystrict") {
+      if (doc.languageId === "sabik") {
         sendNotification("textDocument/didOpen", {
           textDocument: {
             uri: doc.uri.toString(),
-            languageId: "pystrict",
+            languageId: "sabik",
             version: doc.version,
             text: doc.getText(),
           },
@@ -173,11 +173,11 @@ function startLsp(context) {
 
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument((doc) => {
-      if (doc.languageId === "pystrict") {
+      if (doc.languageId === "sabik") {
         sendNotification("textDocument/didOpen", {
           textDocument: {
             uri: doc.uri.toString(),
-            languageId: "pystrict",
+            languageId: "sabik",
             version: doc.version,
             text: doc.getText(),
           },
@@ -185,7 +185,7 @@ function startLsp(context) {
       }
     }),
     vscode.workspace.onDidChangeTextDocument((event) => {
-      if (event.document.languageId === "pystrict") {
+      if (event.document.languageId === "sabik") {
         sendNotification("textDocument/didChange", {
           textDocument: {
             uri: event.document.uri.toString(),
@@ -196,14 +196,14 @@ function startLsp(context) {
       }
     }),
     vscode.workspace.onDidSaveTextDocument((doc) => {
-      if (doc.languageId === "pystrict") {
+      if (doc.languageId === "sabik") {
         sendNotification("textDocument/didSave", {
           textDocument: { uri: doc.uri.toString() },
         });
       }
     }),
     vscode.workspace.onDidCloseTextDocument((doc) => {
-      if (doc.languageId === "pystrict") {
+      if (doc.languageId === "sabik") {
         sendNotification("textDocument/didClose", {
           textDocument: { uri: doc.uri.toString() },
         });
@@ -212,7 +212,7 @@ function startLsp(context) {
         }
       }
     }),
-    vscode.languages.registerHoverProvider("pystrict", {
+    vscode.languages.registerHoverProvider("sabik", {
       async provideHover(doc, position) {
         const res = await sendRequest("textDocument/hover", {
           textDocument: { uri: doc.uri.toString() },
@@ -232,7 +232,7 @@ function startLsp(context) {
 }
 
 function activate(context) {
-  diagnostics = vscode.languages.createDiagnosticCollection("pystrict");
+  diagnostics = vscode.languages.createDiagnosticCollection("sabik");
   context.subscriptions.push(diagnostics);
   startLsp(context);
 }

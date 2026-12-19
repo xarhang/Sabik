@@ -1,11 +1,11 @@
-use pystrict::diagnostics::ErrorCode;
-use pystrict::frontend::compile_source;
+use sabik::diagnostics::ErrorCode;
+use sabik::frontend::compile_source;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 fn pys_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_pys")
+    env!("CARGO_BIN_EXE_sabik")
 }
 
 #[test]
@@ -85,8 +85,17 @@ fn strict_pragma_enables_strict_mode_in_dot_py() {
     let codes: Vec<ErrorCode> = r2.diagnostics.iter().map(|d| d.code).collect();
     assert!(
         codes.contains(&ErrorCode::E003),
-        "strict pragma should require types: {:?}",
+        "legacy strict pragma should require types: {:?}",
         r2.diagnostics
+    );
+
+    let sabik_pragma = "# sabik: strict\ndef f(x):\n    return x\n";
+    let r3 = compile_source(Path::new("strict_sabik.py"), sabik_pragma, false);
+    let codes3: Vec<ErrorCode> = r3.diagnostics.iter().map(|d| d.code).collect();
+    assert!(
+        codes3.contains(&ErrorCode::E003),
+        "sabik strict pragma should require types: {:?}",
+        r3.diagnostics
     );
 }
 
@@ -237,7 +246,7 @@ fn cli_docs_llm_explain_inspect_schema_context() {
         .unwrap();
     assert!(docs.status.success());
     let docs_str = String::from_utf8_lossy(&docs.stdout);
-    assert!(docs_str.contains("PyStrict"));
+    assert!(docs_str.contains("Sabik"));
 
     let docs_full = Command::new(pys_bin())
         .args(["docs", "--llm-full"])
@@ -246,7 +255,7 @@ fn cli_docs_llm_explain_inspect_schema_context() {
     assert!(docs_full.status.success());
     let docs_full_str = String::from_utf8_lossy(&docs_full.stdout);
     assert!(docs_full_str.contains("E012"));
-    assert!(docs_full_str.contains("pys mcp"));
+    assert!(docs_full_str.contains("sabik mcp"));
     assert!(docs_full_str.contains("parse_json"));
 
     // explain --json
@@ -313,7 +322,7 @@ fn cli_emit_py_runs_under_plain_python3_and_init_scaffolds() {
         "init stderr: {}",
         String::from_utf8_lossy(&init_out.stderr)
     );
-    assert!(dir.join("pys.toml").exists());
+    assert!(dir.join("sabik.toml").exists());
     assert!(dir.join(".mcp.json").exists());
     assert!(dir.join("AGENTS.md").exists());
     assert!(dir.join(".vscode/settings.json").exists());

@@ -1,9 +1,9 @@
 {
-  "name": "pystrict-vscode",
-  "displayName": "PyStrict (.pys)",
-  "description": "Syntax highlighting, live diagnostics, and tier/effect hover via `pys lsp` for PyStrict (.pys) files",
+  "name": "sabik-vscode",
+  "displayName": "Sabik (.pys)",
+  "description": "Syntax highlighting, live diagnostics, and tier/effect hover via `sabik lsp` for Sabik (.pys) files",
   "version": "0.1.0",
-  "publisher": "pystrict",
+  "publisher": "sabik",
   "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"
@@ -12,15 +12,15 @@
     "Programming Languages"
   ],
   "activationEvents": [
-    "onLanguage:pystrict"
+    "onLanguage:sabik"
   ],
   "main": "./extension.js",
   "contributes": {
     "languages": [
       {
-        "id": "pystrict",
+        "id": "sabik",
         "aliases": [
-          "PyStrict",
+          "Sabik",
           "pys"
         ],
         "extensions": [
@@ -31,23 +31,23 @@
     ],
     "grammars": [
       {
-        "language": "pystrict",
-        "scopeName": "source.pystrict",
-        "path": "./syntaxes/pystrict.tmLanguage.json"
+        "language": "sabik",
+        "scopeName": "source.sabik",
+        "path": "./syntaxes/sabik.tmLanguage.json"
       }
     ],
     "configuration": {
-      "title": "PyStrict",
+      "title": "Sabik",
       "properties": {
-        "pystrict.lsp.enable": {
+        "sabik.lsp.enable": {
           "type": "boolean",
           "default": true,
-          "description": "Enable the built-in `pys lsp` language server for `.pys` files."
+          "description": "Enable the built-in `sabik lsp` language server for `.pys` files."
         },
-        "pystrict.lsp.path": {
+        "sabik.lsp.path": {
           "type": "string",
-          "default": "pys",
-          "description": "Path to the `pys` executable."
+          "default": "sabik",
+          "description": "Path to the `sabik` executable."
         }
       }
     }

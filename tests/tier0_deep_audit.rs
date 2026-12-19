@@ -1,13 +1,14 @@
-use pystrict::codegen::compiler::detect_cxx;
-use pystrict::codegen::cpp_gen::generate_cpp_regions;
-use pystrict::frontend::compile_source;
-use pystrict::runtime::embedded_py::execute_embedded;
-use pystrict::runtime::executor::execute_file;
-use pystrict::runtime::sandbox::{execute_in_sandbox, SandboxPolicy};
+use sabik::codegen::compiler::detect_cxx;
+use sabik::codegen::cpp_gen::generate_cpp_regions;
+use sabik::frontend::compile_source;
+#[cfg(feature = "embedded")]
+use sabik::runtime::embedded_py::execute_embedded;
+use sabik::runtime::executor::execute_file;
+use sabik::runtime::sandbox::{execute_in_sandbox, SandboxPolicy};
 use std::process::Command;
 
 fn pys_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_pys")
+    env!("CARGO_BIN_EXE_sabik")
 }
 
 // ============================================================================
@@ -458,6 +459,7 @@ except OSError:
 // TIER-0 AUDIT #7: Embedded PyO3 Native `.pys` Imports + Remapped Tracebacks
 // ============================================================================
 
+#[cfg(feature = "embedded")]
 #[test]
 fn tier0_embedded_imported_pys_uses_native_cpp20_and_remaps_tracebacks() {
     let dir = std::env::temp_dir().join(format!("pys_tier0_emb_{}", std::process::id()));

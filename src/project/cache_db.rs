@@ -55,13 +55,16 @@ pub struct IncrementalCache {
 
 impl IncrementalCache {
     pub fn cache_root() -> PathBuf {
+        if let Ok(custom) = std::env::var("SABIK_CACHE_DIR") {
+            return PathBuf::from(custom);
+        }
         if let Ok(custom) = std::env::var("PYS_CACHE_DIR") {
             return PathBuf::from(custom);
         }
         if let Ok(home) = std::env::var("HOME") {
-            return PathBuf::from(home).join(".pys").join("cache");
+            return PathBuf::from(home).join(".sabik").join("cache");
         }
-        std::env::temp_dir().join("pys_cache")
+        std::env::temp_dir().join("sabik_cache")
     }
 
     pub fn load_default() -> Self {

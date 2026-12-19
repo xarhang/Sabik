@@ -2247,7 +2247,7 @@ impl<'a> TypeChecker<'a> {
         }
     }
 
-    /// Resolve any Python/PyStrict type annotation expression, including native `Expr::Dict` inline shapes
+    /// Resolve any Python/Sabik type annotation expression, including native `Expr::Dict` inline shapes
     /// (`{ name: str, age: int }` and `{"from": str, "class": str}`)!
     fn resolve_type_expr(&mut self, expr: &Expr) -> PysType {
         match expr {

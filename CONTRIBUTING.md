@@ -1,4 +1,4 @@
-# Contributing to PyStrict (`pys`)
+# Contributing to Sabik (`sabik`)
 
 Contributions, bug reports, and test cases are welcome.
 
@@ -11,8 +11,8 @@ Contributions, bug reports, and test cases are welcome.
 ## Local Setup & Verification
 
 ```bash
-git clone https://github.com/xarhang/pystrict.git
-cd pystrict
+git clone https://github.com/xarhang/sabik.git
+cd sabik
 
 # Check formatting and lints
 cargo fmt --check
@@ -32,8 +32,8 @@ python3 benchmarks/bench.py
 
 - `src/frontend/` — `.pys` preprocessor, `ruff_python_parser` wrapper, type system, stub loader, and static type checker
 - `src/ir/` — HIR, transitive effect/capability analysis (`@pure`/`@allow`), native region & `par_range` safety analysis
-- `src/backend_py/` — Python lowering, runtime boundary validation, `pys emit-py`, and `pys fmt`
-- `src/codegen/` — C++20 ABI, code generator, per-region compiler cache, C-API bridge, and `pys build` bundler
+- `src/backend_py/` — Python lowering, runtime boundary validation, `sabik emit-py`, and `sabik fmt`
+- `src/codegen/` — C++20 ABI, code generator, per-region compiler cache, C-API bridge, and `sabik build` bundler
 - `src/runtime/` — hybrid executor, Linux Landlock/Seccomp sandbox, embedded CPython (`PyO3`), Rust `pys_native` shims, and `.venv` package delegation
 - `src/ai/` — AST context slicer, JSON Schema synthesis, type-directed fuzzer, and MCP stdio server
 - `src/lsp/` — incremental stdio Language Server

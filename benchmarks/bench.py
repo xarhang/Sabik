@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Reproducible benchmark comparing PyStrict (`pys run`, warm cache) vs CPython (`python3`)."""
+"""Reproducible benchmark comparing Sabik (`sabik run`, warm cache) vs CPython (`python3`)."""
 import os
 import subprocess
 import sys
 import tempfile
 import time
 
-PYS_BIN = os.environ.get("PYS_BIN", "./target/release/pys")
+PYS_BIN = os.environ.get("PYS_BIN", "./target/release/sabik")
 
 BENCH_PYS = """
 import time
@@ -110,9 +110,9 @@ def main():
         with open(py_file, "w") as f:
             f.write(BENCH_PY)
 
-        # Warm up `~/.pys/cache/`
+        # Warm up `~/.sabik/cache/`
         warm = subprocess.run([PYS_BIN, "run", pys_file], capture_output=True, text=True, check=True)
-        # Measure warm `pys run`
+        # Measure warm `sabik run`
         pys_run = subprocess.run([PYS_BIN, "run", pys_file], capture_output=True, text=True, check=True)
         py_run = subprocess.run([sys.executable, py_file], capture_output=True, text=True, check=True)
 
@@ -120,7 +120,7 @@ def main():
         py_ms = parse_result(py_run.stdout)
 
         print(f"Python: {sys.version.splitlines()[0]}")
-        print(f"{'Workload (2M iters)':<24} | {'CPython (ms)':>12} | {'PyStrict (ms)':>13} | {'Speedup':>10}")
+        print(f"{'Workload (2M iters)':<24} | {'CPython (ms)':>12} | {'Sabik (ms)':>13} | {'Speedup':>10}")
         print("-" * 68)
         for key, label in [
             ("sum_sq", "sum_sq (checked i64)"),

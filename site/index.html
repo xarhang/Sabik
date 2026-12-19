@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PyStrict (pys) — Strict-Typed Python Superset &amp; Selective C++20 Compiler</title>
-  <meta name="description" content="PyStrict (pys) is a Rust-based CLI, static type checker, selective C++20 hot-loop compiler, and Linux kernel sandbox for Python 3.12+ with full .py compatibility.">
-  <link rel="canonical" href="https://xarhang.github.io/pystrict/">
+  <title>Sabik (sabik) — Strict-Typed Python Superset &amp; Selective C++20 Compiler</title>
+  <meta name="description" content="Sabik (sabik) is a Rust-based CLI, static type checker, selective C++20 hot-loop compiler, and Linux kernel sandbox for Python 3.12+ with full .py compatibility.">
+  <link rel="canonical" href="https://xarhang.github.io/sabik/">
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="PyStrict (pys) — Strict-Typed Python Superset &amp; Selective C++20 Compiler">
+  <meta property="og:title" content="Sabik (sabik) — Strict-Typed Python Superset &amp; Selective C++20 Compiler">
   <meta property="og:description" content="Static typing, boundary validation, selective C++20 loop compilation with CPython parity, Linux Landlock/Seccomp sandboxing, and MCP/LSP tooling in a single Rust binary.">
-  <meta property="og:url" content="https://xarhang.github.io/pystrict/">
+  <meta property="og:url" content="https://xarhang.github.io/sabik/">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="PyStrict (pys)">
+  <meta name="twitter:title" content="Sabik (sabik)">
   <meta name="twitter:description" content="Rust-based static type checker, selective C++20 hot-loop compiler, and Linux sandbox for Python 3.12+.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,14 +22,14 @@
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
-    "name": "PyStrict",
-    "alternateName": "pys",
+    "name": "Sabik",
+    "alternateName": "sabik",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Linux, macOS, Windows",
     "softwareVersion": "0.1.0",
     "license": "https://opensource.org/licenses/MIT",
-    "url": "https://xarhang.github.io/pystrict/",
-    "codeRepository": "https://github.com/xarhang/pystrict",
+    "url": "https://xarhang.github.io/sabik/",
+    "codeRepository": "https://github.com/xarhang/sabik",
     "programmingLanguage": ["Rust", "Python", "C++"]
   }
   </script>
@@ -38,8 +38,8 @@
   <header class="site-header">
     <div class="container nav-inner">
       <a class="brand" href="./">
-        <img src="./assets/favicon.svg" alt="PyStrict logo" width="28" height="28">
-        <span>PyStrict</span>
+        <img src="./assets/favicon.svg" alt="Sabik logo" width="28" height="28">
+        <span>Sabik</span>
         <span class="badge-ver">v0.1.0</span>
       </a>
       <div class="nav-right">
@@ -54,7 +54,7 @@
           <a href="#benchmarks">Benchmarks</a>
           <a href="#limitations">Scope</a>
           <a href="./llms.txt">llms.txt</a>
-          <a href="https://github.com/xarhang/pystrict">GitHub</a>
+          <a href="https://github.com/xarhang/sabik">GitHub</a>
         </nav>
         <button id="theme-toggle" class="btn-icon" type="button">Dark</button>
       </div>
@@ -75,7 +75,7 @@
             for Python 3.12+
           </h1>
           <p class="hero-lead">
-            <code>PyStrict</code> (<code>pys</code>) is a single-binary Rust toolchain for AI &amp;
+            <code>Sabik</code> is a single-binary Rust toolchain for AI &amp;
             production Python engineering. Keep your existing <code>.venv</code>, <code>uv</code>,
             NumPy, FastAPI, and <code>.py</code> codebase intact while writing strict
             <code>.pys</code> modules that share one typed HIR across static checks, JSON
@@ -86,7 +86,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
               <span>Read Documentation</span>
             </a>
-            <a class="btn btn-secondary" href="https://github.com/xarhang/pystrict">
+            <a class="btn btn-secondary" href="https://github.com/xarhang/sabik">
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>
               <span>View on GitHub</span>
             </a>
@@ -109,13 +109,13 @@
         </div>
 
         <div class="hero-anim-delay">
-          <pre data-lang="bash" data-title="Quickstart — Build &amp; Run (Source)" data-copy><code>git clone https://github.com/xarhang/pystrict.git
-cd pystrict
+          <pre data-lang="bash" data-title="Quickstart — Build &amp; Run (Source)" data-copy><code>git clone https://github.com/xarhang/sabik.git
+cd sabik
 ./install.sh
 
-pys check examples/valid.pys --json
-pys run examples/hot_loop.pys
-pys run --sandbox examples/valid.pys</code></pre>
+sabik check examples/valid.pys --json
+sabik run examples/hot_loop.pys
+sabik run --sandbox examples/valid.pys</code></pre>
           <p class="hero-aside-note">
             Requires Rust (<code>cargo</code>) and Python 3.12+. A C++20 compiler (<code>g++</code>,
             <code>clang++</code>, or <code>zig c++</code>) is optional—without one, loops fall back
@@ -132,9 +132,9 @@ pys run --sandbox examples/valid.pys</code></pre>
           <h2>Write strict <code>.pys</code>. Export plain Python or native C++20.</h2>
           <p class="section-sub">
             <code>interface</code> and inline <code>{ key: type }</code> declarations lower cleanly
-            to standard PEP-649 <code>TypedDict</code> code via <code>pys emit-py</code>, while
+            to standard PEP-649 <code>TypedDict</code> code via <code>sabik emit-py</code>, while
             <code>@pure</code> numeric loops compile to checked C++20 shared libraries cached under
-            <code>~/.pys/cache/</code>.
+            <code>~/.sabik/cache/</code>.
           </p>
         </div>
 
@@ -142,8 +142,8 @@ pys run --sandbox examples/valid.pys</code></pre>
           <div class="tab-bar">
             <div class="tabs" role="tablist" aria-label="Code transformation views">
               <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="pys">app.pys</button>
-              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="py">pys inspect --target py</button>
-              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="cpp">pys inspect --target cpp</button>
+              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="py">sabik inspect --target py</button>
+              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="cpp">sabik inspect --target cpp</button>
             </div>
             <div class="tab-meta">
               <span class="lang-pill" data-active-lang>pys</span>
@@ -210,7 +210,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
           <span class="eyebrow">Why Shared HIR</span>
           <h2>Built for AI &amp; Python teams—not as a blind untyped JIT</h2>
           <p class="section-sub">
-            Separate Python tools discard type information between stages. Because <code>pys</code>
+            Separate Python tools discard type information between stages. Because <code>sabik</code>
             feeds every backend from one <code>HirModule</code>, it bridges four gaps that stacked
             single-purpose tools cannot connect—without locking you out of standard <code>.py</code>:
           </p>
@@ -220,12 +220,12 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
           <article class="pipe-step">
             <span class="pipe-num">01 · Typed Structs → C++20</span>
             <h3><code>interface</code> Loops with BigInt Safety</h3>
-            <p>Numba rejects <code>TypedDict</code>/Pydantic and Cython silently overflows <code>int64</code>. <code>pys</code> compiles <code>interface</code> and <code>list[Interface]</code> loops to C++20 and traps overflow back to Python <code>int</code>.</p>
+            <p>Numba rejects <code>TypedDict</code>/Pydantic and Cython silently overflows <code>int64</code>. <code>sabik</code> compiles <code>interface</code> and <code>list[Interface]</code> loops to C++20 and traps overflow back to Python <code>int</code>.</p>
           </article>
           <article class="pipe-step">
             <span class="pipe-num">02 · Zero Duplicate Schemas</span>
             <h3>One Type, Three Boundaries</h3>
-            <p>Write <code>interface</code> once for static checking, zero-cost internal calls, recursive <code>parse_json[T]</code> validation at untrusted boundaries, and <code>pys schema</code> output for MCP/OpenAI/Gemini.</p>
+            <p>Write <code>interface</code> once for static checking, zero-cost internal calls, recursive <code>parse_json[T]</code> validation at untrusted boundaries, and <code>sabik schema</code> output for MCP/OpenAI/Gemini.</p>
           </article>
           <article class="pipe-step">
             <span class="pipe-num">03 · Compile + Kernel Guard</span>
@@ -235,14 +235,14 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
           <article class="pipe-step">
             <span class="pipe-num">04 · AI Feedback Loop</span>
             <h3>In-RAM Checks + Perf Guard</h3>
-            <p><code>pys mcp</code> (<code>check_virtual</code>) returns type errors, <code>FixPatch</code> diffs, capability violations, and C++→Python tier regressions in one call without touching disk.</p>
+            <p><code>sabik mcp</code> (<code>check_virtual</code>) returns type errors, <code>FixPatch</code> diffs, capability violations, and C++→Python tier regressions in one call without touching disk.</p>
           </article>
         </div>
 
         <div class="section-head reveal" style="margin-top: 2.5rem; margin-bottom: 1.25rem;">
-          <h3>Where PyStrict fits vs. existing Python tools</h3>
+          <h3>Where Sabik fits vs. existing Python tools</h3>
           <p class="section-sub">
-            PyStrict sits alongside <code>uv</code>, NumPy, PyTorch, and FastAPI rather than forcing a language rewrite. Its practical alternative is stitching separate tools together:
+            Sabik sits alongside <code>uv</code>, NumPy, PyTorch, and FastAPI rather than forcing a language rewrite. Its practical alternative is stitching separate tools together:
           </p>
         </div>
 
@@ -253,7 +253,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
                 <th>Category</th>
                 <th>Existing Tools</th>
                 <th>Where They Excel</th>
-                <th>What PyStrict (<code>pys</code>) Connects</th>
+                <th>What Sabik (<code>sabik</code>) Connects</th>
               </tr>
             </thead>
             <tbody>
@@ -267,7 +267,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
                 <td><strong>Runtime Schemas</strong></td>
                 <td><code>Pydantic v2</code>, <code>instructor</code></td>
                 <td>Broad FastAPI ecosystem &amp; custom validators</td>
-                <td>Zero-cost internal calls + <code>parse_json[T]</code> + <code>pys schema</code> + compilable <code>interface</code> loops</td>
+                <td>Zero-cost internal calls + <code>parse_json[T]</code> + <code>sabik schema</code> + compilable <code>interface</code> loops</td>
               </tr>
               <tr>
                 <td><strong>CPU Loops</strong></td>
@@ -285,7 +285,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
                 <td><strong>Superset</strong></td>
                 <td><code>Mojo</code></td>
                 <td>Low-level GPU/AI kernel authoring</td>
-                <td>MIT single Rust binary on CPython/PyPI with clean exit to <code>.py</code>/<code>.pyi</code> (<code>pys emit-py</code>)</td>
+                <td>MIT single Rust binary on CPython/PyPI with clean exit to <code>.py</code>/<code>.pyi</code> (<code>sabik emit-py</code>)</td>
               </tr>
             </tbody>
           </table>
@@ -319,7 +319,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
           <article class="pipe-step">
             <span class="pipe-num">03 · Codegen</span>
             <h3>Selective C++20 &amp; Atomic Cache</h3>
-            <p>Lowers pure loops, <code>i64_array</code>/<code>f64_array</code>, and scalar <code>interface</code> slices into C++20 cached per region under <code>~/.pys/cache/</code>.</p>
+            <p>Lowers pure loops, <code>i64_array</code>/<code>f64_array</code>, and scalar <code>interface</code> slices into C++20 cached per region under <code>~/.sabik/cache/</code>.</p>
           </article>
           <article class="pipe-step">
             <span class="pipe-num">04 · Runtime</span>
@@ -368,7 +368,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
             </div>
             <h3>Capabilities &amp; Linux Sandbox</h3>
-            <p><code>@pure</code> and <code>@allow("fs_read")</code> check side effects transitively (<code>E011</code>). <code>pys run --sandbox</code> enforces Landlock, Seccomp-BPF (blocking sockets, <code>ptrace</code>, <code>io_uring</code>, <code>x32</code> ABI), env scrubbing, <code>rlimit</code>, and FFI audit hooks.</p>
+            <p><code>@pure</code> and <code>@allow("fs_read")</code> check side effects transitively (<code>E011</code>). <code>sabik run --sandbox</code> enforces Landlock, Seccomp-BPF (blocking sockets, <code>ptrace</code>, <code>io_uring</code>, <code>x32</code> ABI), env scrubbing, <code>rlimit</code>, and FFI audit hooks.</p>
           </article>
 
           <article class="card">
@@ -376,7 +376,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="18" x2="12" y2="21"/></svg>
             </div>
             <h3>AI Coding-Agent Native</h3>
-            <p>Built-in stdio MCP server (<code>pys mcp</code>), <code>--stdin --as --json</code> virtual verification, deterministic <code>--fix</code> patches, AST context slicing (<code>pys context</code>), JSON Schema export, and <code>llms.txt</code> / <code>llms-full.txt</code>.</p>
+            <p>Built-in stdio MCP server (<code>sabik mcp</code>), <code>--stdin --as --json</code> virtual verification, deterministic <code>--fix</code> patches, AST context slicing (<code>sabik context</code>), JSON Schema export, and <code>llms.txt</code> / <code>llms-full.txt</code>.</p>
           </article>
 
           <article class="card">
@@ -384,7 +384,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
             </div>
             <h3>IDE &amp; Single-Binary Toolchain</h3>
-            <p>Includes an incremental stdio LSP server (<code>pys lsp</code>), a zero-dependency VS Code / Cursor extension (<code>editors/vscode/</code>), formatter (<code>pys fmt</code>), standalone bundler (<code>pys build</code>), and plain <code>.py</code>/<code>.pyi</code> emitter.</p>
+            <p>Includes an incremental stdio LSP server (<code>sabik lsp</code>), a zero-dependency VS Code / Cursor extension (<code>editors/vscode/</code>), formatter (<code>sabik fmt</code>), standalone bundler (<code>sabik build</code>), and plain <code>.py</code>/<code>.pyi</code> emitter.</p>
           </article>
         </div>
       </div>
@@ -397,7 +397,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
           <h2>Measured CPU-Loop Benchmarks</h2>
           <p class="section-sub">
             Reproducible locally via <code>python3 benchmarks/bench.py</code>. Measured on Linux
-            <code>x86_64</code> (AVX2) against CPython 3.14.4 with warm <code>~/.pys/cache/</code>
+            <code>x86_64</code> (AVX2) against CPython 3.14.4 with warm <code>~/.sabik/cache/</code>
             (2,000,000 iterations each).
           </p>
         </div>
@@ -413,8 +413,8 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
               <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>0.80 ms</span></div>
-              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="0.6"></div></div>
+              <div class="bench-meta"><span>Sabik (warm cache)</span><span>0.80 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill sabik" data-width="0.6"></div></div>
             </div>
           </div>
 
@@ -428,8 +428,8 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
               <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>0.95 ms</span></div>
-              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="0.7"></div></div>
+              <div class="bench-meta"><span>Sabik (warm cache)</span><span>0.95 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill sabik" data-width="0.7"></div></div>
             </div>
           </div>
 
@@ -443,8 +443,8 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
               <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>2.63 ms</span></div>
-              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="1.4"></div></div>
+              <div class="bench-meta"><span>Sabik (warm cache)</span><span>2.63 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill sabik" data-width="1.4"></div></div>
             </div>
           </div>
 
@@ -458,8 +458,8 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
               <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>PyStrict (warm cache)</span><span>2.27 ms</span></div>
-              <div class="bench-track"><div class="bench-bar-fill pystrict" data-width="0.6"></div></div>
+              <div class="bench-meta"><span>Sabik (warm cache)</span><span>2.27 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill sabik" data-width="0.6"></div></div>
             </div>
           </div>
         </div>
@@ -470,7 +470,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
               <tr>
                 <th>Workload</th>
                 <th class="num">CPython 3.14.4</th>
-                <th class="num">PyStrict (warm cache)</th>
+                <th class="num">Sabik (warm cache)</th>
                 <th class="num">Speedup</th>
               </tr>
             </thead>
@@ -517,17 +517,17 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
         <div class="section-head reveal">
           <span class="eyebrow">Transparency</span>
           <h2>Honest Scope &amp; Current Limitations (<code>v0.1.0</code>)</h2>
-          <p class="section-sub">PyStrict is an early open-source release (<code>v0.1.0</code>). Knowing what it intentionally covers—and what it does not replace—helps pick the right tool:</p>
+          <p class="section-sub">Sabik is an early open-source release (<code>v0.1.0</code>). Knowing what it intentionally covers—and what it does not replace—helps pick the right tool:</p>
         </div>
 
         <div class="scope-grid reveal">
           <article class="scope-card">
             <h3>Type checker vs. Pyright / Mypy</h3>
-            <p>PyStrict checks single-file and multi-file local <code>.pys</code> projects, including <code>interface</code>, <code>Literal</code>, <code>TypeVar</code>/<code>Generic</code>/PEP 695, structural <code>Protocol</code>, <code>@dataclass</code>, narrowing, <code>async</code>/<code>await</code>, and capabilities, but does not yet implement full PEP <code>ParamSpec</code>/<code>@overload</code> or full <code>typeshed</code> coverage for massive legacy Python repositories.</p>
+            <p>Sabik checks single-file and multi-file local <code>.pys</code> projects, including <code>interface</code>, <code>Literal</code>, <code>TypeVar</code>/<code>Generic</code>/PEP 695, structural <code>Protocol</code>, <code>@dataclass</code>, narrowing, <code>async</code>/<code>await</code>, and capabilities, but does not yet implement full PEP <code>ParamSpec</code>/<code>@overload</code> or full <code>typeshed</code> coverage for massive legacy Python repositories.</p>
           </article>
           <article class="scope-card">
             <h3>Linux-only kernel sandbox</h3>
-            <p>Landlock LSM and Seccomp-BPF enforcement in <code>pys run --sandbox</code> applies on Linux (<code>x86_64</code> and <code>aarch64</code>). On macOS and Windows, <code>--sandbox</code> only applies environment scrubbing and Python FFI audit hooks—it is not a substitute for Firecracker/gVisor in hostile multi-tenant environments.</p>
+            <p>Landlock LSM and Seccomp-BPF enforcement in <code>sabik run --sandbox</code> applies on Linux (<code>x86_64</code> and <code>aarch64</code>). On macOS and Windows, <code>--sandbox</code> only applies environment scrubbing and Python FFI audit hooks—it is not a substitute for Firecracker/gVisor in hostile multi-tenant environments.</p>
           </article>
           <article class="scope-card">
             <h3>Prebuilt binaries &amp; Python version</h3>
@@ -540,15 +540,15 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <div>PyStrict (<code>pys</code>) v0.1.0 · MIT License</div>
+      <div>Sabik (<code>sabik</code>) v0.1.0 · MIT License</div>
       <div class="footer-links">
         <a href="./docs/">Docs</a>
         <a href="./llms.txt">llms.txt</a>
         <a href="./llms-full.txt">llms-full.txt</a>
-        <a href="https://github.com/xarhang/pystrict/blob/main/SECURITY.md">Security</a>
-        <a href="https://github.com/xarhang/pystrict/blob/main/CONTRIBUTING.md">Contributing</a>
-        <a href="https://github.com/xarhang/pystrict/blob/main/CHANGELOG.md">Changelog</a>
-        <a href="https://github.com/xarhang/pystrict">GitHub</a>
+        <a href="https://github.com/xarhang/sabik/blob/main/SECURITY.md">Security</a>
+        <a href="https://github.com/xarhang/sabik/blob/main/CONTRIBUTING.md">Contributing</a>
+        <a href="https://github.com/xarhang/sabik/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/xarhang/sabik">GitHub</a>
       </div>
     </div>
   </footer>

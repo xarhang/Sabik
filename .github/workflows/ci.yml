@@ -26,19 +26,30 @@ jobs:
           python-version: "3.13"
       - name: Check formatting
         run: cargo fmt --check
-      - name: Run clippy lints
+      - name: Run clippy lints (default + embedded)
         run: cargo clippy --all-targets -- -D warnings
+      - name: Run clippy lints (standalone --no-default-features)
+        run: cargo clippy --all-targets --no-default-features -- -D warnings
       - name: Verify C++20 compiler & sanitizer runtimes
         run: g++ --version
-      - name: Run full test suite
+      - name: Run full test suite (default + embedded)
         run: cargo test
-      - name: Build release binary & run smoke checks
+      - name: Run standalone test suite (--no-default-features)
+        run: cargo test --no-default-features
+      - name: Build standalone release binary, verify no libpython link & run smoke checks
         run: |
-          cargo build --release
-          ./target/release/pys check examples/valid.pys --json
-          ./target/release/pys run examples/valid.pys
-          ./target/release/pys run examples/hot_loop.pys
-          ./target/release/pys explain examples/hot_loop.pys --json
+          cargo build --release --no-default-features
+          if ldd ./target/release/sabik | grep -qi libpython; then
+            echo "ERROR: standalone sabik binary must not link libpython!"
+            ldd ./target/release/sabik
+            exit 1
+          fi
+          ./target/release/sabik check examples/valid.pys --json
+          ./target/release/sabik run examples/valid.pys
+          ./target/release/sabik run examples/hot_loop.pys
+          ./target/release/sabik run examples/multi_file_app/main.pys
+          ./target/release/sabik explain examples/hot_loop.pys --json
+          sh -n install.sh
 
   macos:
     runs-on: macos-latest
@@ -55,10 +66,14 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Check compilation on macOS
-        run: cargo check --all-targets
-      - name: Run core tests on macOS
-        run: cargo test --lib --test phase1a_core
+      - name: Check compilation on macOS (default & standalone)
+        run: |
+          cargo check --all-targets
+          cargo check --all-targets --no-default-features
+      - name: Run core tests on macOS (default & standalone)
+        run: |
+          cargo test --lib --test phase1a_core
+          cargo test --no-default-features --lib --test phase1a_core
 
   windows:
     runs-on: windows-latest
@@ -75,7 +90,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Check compilation on Windows
-        run: cargo check --all-targets
-      - name: Run core tests on Windows
-        run: cargo test --lib --test phase1a_core
+      - name: Check compilation on Windows (default & standalone)
+        run: |
+          cargo check --all-targets
+          cargo check --all-targets --no-default-features
+      - name: Run core tests on Windows (default & standalone)
+        run: |
+          cargo test --lib --test phase1a_core
+          cargo test --no-default-features --lib --test phase1a_core

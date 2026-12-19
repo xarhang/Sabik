@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Documentation — PyStrict (pys)</title>
-  <meta name="description" content="Complete reference for PyStrict (pys): installation, .pys syntax, type checking, C++20 hot-loop compiler, 15 CLI commands, E001-E012 error codes, MCP server, LSP, and Linux sandbox security model.">
-  <link rel="canonical" href="https://xarhang.github.io/pystrict/docs/">
+  <title>Documentation — Sabik (sabik)</title>
+  <meta name="description" content="Complete reference for Sabik (sabik): installation, .pys syntax, type checking, C++20 hot-loop compiler, 15 CLI commands, E001-E012 error codes, MCP server, LSP, and Linux sandbox security model.">
+  <link rel="canonical" href="https://xarhang.github.io/sabik/docs/">
   <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
   <meta property="og:type" content="article">
-  <meta property="og:title" content="PyStrict (pys) Documentation">
+  <meta property="og:title" content="Sabik (sabik) Documentation">
   <meta property="og:description" content="Language guide, C++20 codegen rules, CLI reference, error codes E001-E012, AI MCP/LSP integration, and Linux sandbox model.">
-  <meta property="og:url" content="https://xarhang.github.io/pystrict/docs/">
+  <meta property="og:url" content="https://xarhang.github.io/sabik/docs/">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap">
@@ -20,8 +20,8 @@
   <header class="site-header">
     <div class="container nav-inner">
       <a class="brand" href="../">
-        <img src="../assets/favicon.svg" alt="PyStrict logo" width="28" height="28">
-        <span>PyStrict</span>
+        <img src="../assets/favicon.svg" alt="Sabik logo" width="28" height="28">
+        <span>Sabik</span>
         <span class="badge-ver">Docs</span>
       </a>
       <div class="nav-right">
@@ -39,7 +39,7 @@
           <a class="active" href="./">Docs</a>
           <a href="../llms.txt">llms.txt</a>
           <a href="../llms-full.txt">llms-full.txt</a>
-          <a href="https://github.com/xarhang/pystrict">GitHub</a>
+          <a href="https://github.com/xarhang/sabik">GitHub</a>
         </nav>
         <button id="theme-toggle" class="btn-icon" type="button">Dark</button>
       </div>
@@ -73,32 +73,41 @@
       <div id="docs-empty" class="docs-empty">No matching documentation sections found. Clear the filter box to show all sections.</div>
 
       <section id="positioning" class="docs-section">
-        <h2>0. Positioning &amp; When to Use PyStrict</h2>
-        <p><code>PyStrict</code> (<code>pys</code>) is a TypeScript-style strict Python superset and shared-HIR (<code>HirModule</code>) toolchain built for <strong>AI engineering teams and Python compute modules</strong>. It runs alongside your existing <code>.venv</code>, <code>uv</code>, NumPy, PyTorch, and FastAPI setup with zero lock-in (<code>pys emit-py</code> exports plain <code>.py</code> + <code>.pyi</code> files at any time).</p>
+        <h2>0. Positioning &amp; When to Use Sabik</h2>
+        <p><code>Sabik</code> is a TypeScript-style strict Python superset (<code>.pys</code>) and shared-HIR (<code>HirModule</code>) toolchain built for <strong>AI engineering teams and Python compute modules</strong>. It runs alongside your existing <code>.venv</code>, <code>uv</code>, NumPy, PyTorch, and FastAPI setup with zero lock-in (<code>sabik emit-py</code> exports plain <code>.py</code> + <code>.pyi</code> files at any time).</p>
         <ul>
-          <li><strong>Use <code>.pys</code> when:</strong> you want strict static checking, <code>interface</code> structs shared across static checks / <code>parse_json[T]</code> / LLM tool schemas (<code>pys schema</code>), BigInt-safe C++20 struct loops, <code>@pure</code> capability contracts, in-RAM AI checks (<code>pys mcp</code>), or <code>&lt;5ms</code> Linux sandbox execution (<code>pys run --sandbox</code>).</li>
-          <li><strong>Keep standard <code>.py</code> when:</strong> you are running existing scripts or I/O-bound framework code (Django/FastAPI handlers); <code>pys run</code> executes standard <code>.py</code> unchanged at CPython speed.</li>
+          <li><strong>Use <code>.pys</code> when:</strong> you want strict static checking, <code>interface</code> structs shared across static checks / <code>parse_json[T]</code> / LLM tool schemas (<code>sabik schema</code>), BigInt-safe C++20 struct loops, <code>@pure</code> capability contracts, in-RAM AI checks (<code>sabik mcp</code>), or <code>&lt;5ms</code> Linux sandbox execution (<code>sabik run --sandbox</code>).</li>
+          <li><strong>Keep standard <code>.py</code> when:</strong> you are running existing scripts or I/O-bound framework code (Django/FastAPI handlers); <code>sabik run</code> executes standard <code>.py</code> unchanged at CPython speed.</li>
           <li><strong>Not intended as:</strong> a blanket JIT for untyped legacy frameworks, a replacement for <code>uv</code>/PyPI, or a GPU kernel compiler replacing CUDA/PyTorch/Mojo.</li>
         </ul>
       </section>
 
       <section id="install" class="docs-section">
         <h2>1. Installation &amp; Editor Setup</h2>
-        <p>Prebuilt archives with <code>.sha256</code> checksums (linked against Python 3.13) are published on <a href="https://github.com/xarhang/pystrict/releases/tag/v0.1.0">GitHub Releases (<code>v0.1.0</code>)</a>. To build from source for any host Python 3.12–3.14, you need Rust (<code>cargo</code>) and optionally <code>g++</code>, <code>clang++</code>, or <code>zig c++</code> for native C++20 loop compilation:</p>
-        <pre data-lang="bash" data-title="Install from source" data-copy><code>git clone https://github.com/xarhang/pystrict.git
-cd pystrict
-./install.sh     # installs ~/.local/bin/pys
-pys --help</code></pre>
+        <p>Standalone wheels and release archives are built with <code>--no-default-features</code> (zero <code>libpython</code> dependency), so one binary works across Python 3.12–3.15. Optionally, <code>g++</code>, <code>clang++</code>, or <code>zig c++</code> enables native C++20 loop compilation (otherwise Sabik falls back cleanly to Python).</p>
+        <pre data-lang="bash" data-title="Install Sabik (PyPI / uv / One-liner / Cargo)" data-copy><code># Recommended (PyPI — once published via Trusted Publisher)
+pip install sabik
+# or:
+uv tool install sabik
+
+# One-liner (Linux / macOS)
+curl -fsSL https://raw.githubusercontent.com/xarhang/sabik/main/install.sh | sh
+
+# One-liner (Windows PowerShell)
+# irm https://raw.githubusercontent.com/xarhang/sabik/main/install.ps1 | iex
+
+# Build from source via Rust (add --features embedded for in-process PyO3)
+cargo install --git https://github.com/xarhang/sabik</code></pre>
 
         <h3>VS Code / Cursor Extension (Syntax + Live LSP)</h3>
-        <p>A zero-dependency extension lives under <code>editors/vscode/</code>. No <code>npm install</code> is required—symlink it and reload your editor to get <code>.pys</code> highlighting, live error diagnostics, and execution-tier hover via <code>pys lsp</code>:</p>
-        <pre data-lang="bash" data-title="Link local VS Code extension" data-copy><code>ln -s "$(pwd)/editors/vscode" ~/.vscode/extensions/pystrict-vscode-0.1.0</code></pre>
-        <p>If <code>pys</code> is not on your shell <code>PATH</code>, set <code>"pystrict.lsp.path": "/path/to/pys"</code> in your editor settings.</p>
+        <p>A zero-dependency extension lives under <code>editors/vscode/</code>. No <code>npm install</code> is required—symlink it and reload your editor to get <code>.pys</code> highlighting, live error diagnostics, and execution-tier hover via <code>sabik lsp</code>:</p>
+        <pre data-lang="bash" data-title="Link local VS Code extension" data-copy><code>ln -s "$(pwd)/editors/vscode" ~/.vscode/extensions/sabik-vscode-0.1.0</code></pre>
+        <p>If <code>sabik</code> is not on your shell <code>PATH</code>, set <code>"sabik.lsp.path": "/path/to/sabik"</code> in your editor settings.</p>
       </section>
 
       <section id="language" class="docs-section">
         <h2>2. <code>.pys</code> Language Guide</h2>
-        <p><code>.pys</code> files enable strict static checking and ergonomic structural types by default. Standard <code>.py</code> files run with full legacy compatibility and can opt into strict mode with <code># pys: strict</code> on line 1 or <code>--strict</code>.</p>
+        <p><code>.pys</code> files enable strict static checking and ergonomic structural types by default. Standard <code>.py</code> files run with full legacy compatibility and can opt into strict mode with <code># sabik: strict</code> on line 1 or <code>--strict</code>.</p>
 
         <h3>Auto-Imported Prelude (no imports required in <code>.pys</code>)</h3>
         <p><code>Any</code>, <code>Optional</code>, <code>Union</code>, <code>Callable</code>, <code>Final</code>, <code>Awaitable</code>, <code>Literal</code>, <code>Protocol</code>, <code>Generic</code>, <code>TypeVar</code>, <code>TypedDict</code>, <code>i64_array</code>, <code>f64_array</code>, <code>memoryview</code>, <code>bytearray</code>, <code>par_range</code>, <code>parse_json</code>, <code>schema_of</code>, <code>@pure</code>, <code>@allow</code>, <code>@fast_math</code>.</p>
@@ -121,7 +130,7 @@ def route(msg: { "from": str, "class": str }) -&gt; str:
         </div>
 
         <h3>Generics, <code>Literal</code>, <code>Protocol</code> &amp; <code>@dataclass</code></h3>
-        <p>PyStrict supports <code>Literal[...]</code> values (static checks, runtime <span class="err-code">E009</span>, and JSON Schema <code>"enum"</code> export), <code>TypeVar("T")</code> / <code>Generic</code> / PEP 695 <code>def f[T]</code> unification, structural <code>Protocol</code> conformance, <code>@dataclass</code> constructors/inheritance, and class method checking. Multi-file local <code>.pys</code> projects (<code>examples/multi_file_app/</code>) resolve cross-module stubs and auto-stage C++20 native bridges on <code>pys run main.pys</code>.</p>
+        <p>Sabik supports <code>Literal[...]</code> values (static checks, runtime <span class="err-code">E009</span>, and JSON Schema <code>"enum"</code> export), <code>TypeVar("T")</code> / <code>Generic</code> / PEP 695 <code>def f[T]</code> unification, structural <code>Protocol</code> conformance, <code>@dataclass</code> constructors/inheritance, and class method checking. Multi-file local <code>.pys</code> projects (<code>examples/multi_file_app/</code>) resolve cross-module stubs and auto-stage C++20 native bridges on <code>sabik run main.pys</code>.</p>
 
         <h3>Narrowing, <code>async</code>/<code>await</code>, and <code>parse_json[T]</code></h3>
         <pre data-lang="pys" data-title="narrowing_and_json.pys" data-lines="true" data-copy><code>def describe(v: int | str | None) -&gt; str:
@@ -140,7 +149,7 @@ counts: dict[str, int] = parse_json[dict[str, int]]('{"hits": 42}')</code></pre>
 
       <section id="capabilities" class="docs-section">
         <h2>3. Capabilities (<code>@pure</code> / <code>@allow</code>) &amp; <code>par_range</code></h2>
-        <p>PyStrict tracks side effects across the entire call graph (<code>fs_read</code>, <code>fs_write</code>, <code>net</code>, <code>env</code>, <code>subprocess</code>, <code>ffi_ctypes</code>, <code>dynamic_exec</code>):</p>
+        <p>Sabik tracks side effects across the entire call graph (<code>fs_read</code>, <code>fs_write</code>, <code>net</code>, <code>env</code>, <code>subprocess</code>, <code>ffi_ctypes</code>, <code>dynamic_exec</code>):</p>
         <pre data-lang="pys" data-title="capabilities.pys" data-lines="true" data-copy><code>@pure
 def score(x: int) -&gt; int:
     return x * x
@@ -154,7 +163,7 @@ def read_file(path: str) -&gt; str:
 
       <section id="cpp20" class="docs-section">
         <h2>4. C++20 Hot-Loop Compiler &amp; Python Semantic Parity</h2>
-        <p>Pure functions with loops over <code>range</code>, <code>par_range</code>, <code>i64_array</code>, <code>f64_array</code>, 64-bit C-contiguous <code>memoryview</code>/NumPy buffers, ASCII <code>str</code>, scalar <code>interface</code>, or <code>list[Interface]</code> lower to headerless C++20 shared libraries cached per region under <code>~/.pys/cache/</code> via atomic temp+rename.</p>
+        <p>Pure functions with loops over <code>range</code>, <code>par_range</code>, <code>i64_array</code>, <code>f64_array</code>, 64-bit C-contiguous <code>memoryview</code>/NumPy buffers, ASCII <code>str</code>, scalar <code>interface</code>, or <code>list[Interface]</code> lower to headerless C++20 shared libraries cached per region under <code>~/.sabik/cache/</code> via atomic temp+rename.</p>
         <ul>
           <li><strong>Floating-point accuracy:</strong> Compiled with <code>-ffp-contract=off</code> by default so FMA contraction never changes IEEE-754 rounding relative to CPython.</li>
           <li><strong>Integer &amp; modulo parity:</strong> Matches Python negative floor division/modulo (<code>-7 // 2 == -4</code>, <code>-7 % 2 == 1</code>), float modulo, and banker's <code>round(2.5) == 2</code>.</li>
@@ -175,21 +184,21 @@ def read_file(path: str) -&gt; str:
               </tr>
             </thead>
             <tbody>
-              <tr><td><code>pys check &lt;file|dir&gt;</code></td><td>Static type &amp; effect check</td><td><code>--json</code>, <code>--fix</code>, <code>--stdin --as &lt;path&gt;</code>, <code>--strict</code></td></tr>
-              <tr><td><code>pys run &lt;file&gt;</code></td><td>Hybrid C++20 + CPython run (multi-file <code>.pys</code>)</td><td><code>--strict</code>, <code>--embedded</code>, <code>--sandbox</code>, <code>--allow-*</code></td></tr>
-              <tr><td><code>pys test [target]</code></td><td>Run contract tests</td><td><code>--json</code>, <code>--fuzz</code></td></tr>
-              <tr><td><code>pys explain &lt;file&gt;</code></td><td>Show tiers, effects &amp; fallbacks</td><td><code>--json</code></td></tr>
-              <tr><td><code>pys inspect &lt;file&gt;</code></td><td>Print generated Python or C++20</td><td><code>--target py|cpp</code></td></tr>
-              <tr><td><code>pys context &lt;file[:sym]&gt;</code></td><td>Minimal AST symbol context slice</td><td><code>--json</code></td></tr>
-              <tr><td><code>pys schema &lt;file&gt;</code></td><td>Generate tool JSON Schemas</td><td><code>--target mcp|openai|gemini</code></td></tr>
-              <tr><td><code>pys emit-py &lt;file|dir&gt;</code></td><td>Export standalone <code>.py</code> + <code>.pyi</code></td><td><code>--out-dir &lt;dir&gt;</code></td></tr>
-              <tr><td><code>pys build &lt;file&gt;</code></td><td>Bundle standalone executable</td><td><code>-o &lt;out&gt;</code>, <code>--target-cpu portable|native</code></td></tr>
-              <tr><td><code>pys fmt &lt;file&gt;</code></td><td>Format <code>.pys</code> / <code>.py</code></td><td><code>--check</code></td></tr>
-              <tr><td><code>pys add &lt;pkgs...&gt;</code></td><td>Install packages into <code>.venv</code></td><td>uses <code>uv</code> or <code>pip</code></td></tr>
-              <tr><td><code>pys init [dir]</code></td><td>Scaffold <code>pys.toml</code>, IDE, MCP, <code>AGENTS.md</code></td><td><code>--force</code></td></tr>
-              <tr><td><code>pys docs</code></td><td>Print AI-readable language spec</td><td><code>--llm</code>, <code>--llm-full</code></td></tr>
-              <tr><td><code>pys lsp</code></td><td>Incremental stdio Language Server</td><td>—</td></tr>
-              <tr><td><code>pys mcp</code></td><td>Stdio JSON-RPC 2.0 MCP Server</td><td>—</td></tr>
+              <tr><td><code>sabik check &lt;file|dir&gt;</code></td><td>Static type &amp; effect check</td><td><code>--json</code>, <code>--fix</code>, <code>--stdin --as &lt;path&gt;</code>, <code>--strict</code></td></tr>
+              <tr><td><code>sabik run &lt;file&gt;</code></td><td>Hybrid C++20 + CPython run (multi-file <code>.pys</code>)</td><td><code>--strict</code>, <code>--embedded</code>, <code>--sandbox</code>, <code>--allow-*</code></td></tr>
+              <tr><td><code>sabik test [target]</code></td><td>Run contract tests</td><td><code>--json</code>, <code>--fuzz</code></td></tr>
+              <tr><td><code>sabik explain &lt;file&gt;</code></td><td>Show tiers, effects &amp; fallbacks</td><td><code>--json</code></td></tr>
+              <tr><td><code>sabik inspect &lt;file&gt;</code></td><td>Print generated Python or C++20</td><td><code>--target py|cpp</code></td></tr>
+              <tr><td><code>sabik context &lt;file[:sym]&gt;</code></td><td>Minimal AST symbol context slice</td><td><code>--json</code></td></tr>
+              <tr><td><code>sabik schema &lt;file&gt;</code></td><td>Generate tool JSON Schemas</td><td><code>--target mcp|openai|gemini</code></td></tr>
+              <tr><td><code>sabik emit-py &lt;file|dir&gt;</code></td><td>Export standalone <code>.py</code> + <code>.pyi</code></td><td><code>--out-dir &lt;dir&gt;</code></td></tr>
+              <tr><td><code>sabik build &lt;file&gt;</code></td><td>Bundle standalone executable</td><td><code>-o &lt;out&gt;</code>, <code>--target-cpu portable|native</code></td></tr>
+              <tr><td><code>sabik fmt &lt;file&gt;</code></td><td>Format <code>.pys</code> / <code>.py</code></td><td><code>--check</code></td></tr>
+              <tr><td><code>sabik add &lt;pkgs...&gt;</code></td><td>Install packages into <code>.venv</code></td><td>uses <code>uv</code> or <code>pip</code></td></tr>
+              <tr><td><code>sabik init [dir]</code></td><td>Scaffold <code>sabik.toml</code>, IDE, MCP, <code>AGENTS.md</code></td><td><code>--force</code></td></tr>
+              <tr><td><code>sabik docs</code></td><td>Print AI-readable language spec</td><td><code>--llm</code>, <code>--llm-full</code></td></tr>
+              <tr><td><code>sabik lsp</code></td><td>Incremental stdio Language Server</td><td>—</td></tr>
+              <tr><td><code>sabik mcp</code></td><td>Stdio JSON-RPC 2.0 MCP Server</td><td>—</td></tr>
             </tbody>
           </table>
         </div>
@@ -197,7 +206,7 @@ def read_file(path: str) -&gt; str:
 
       <section id="errors" class="docs-section">
         <h2>6. Canonical Error Codes (<code>E001</code>–<code>E012</code>)</h2>
-        <p>Use <code>pys check &lt;file&gt; --json</code> for structured machine-readable diagnostics (including byte-exact <code>fix_patch</code> edits) or <code>--fix</code> to apply fixes in place.</p>
+        <p>Use <code>sabik check &lt;file&gt; --json</code> for structured machine-readable diagnostics (including byte-exact <code>fix_patch</code> edits) or <code>--fix</code> to apply fixes in place.</p>
         <div class="table-wrap">
           <table>
             <thead>
@@ -223,29 +232,29 @@ def read_file(path: str) -&gt; str:
 
       <section id="ai" class="docs-section">
         <h2>7. AI Coding Agent &amp; MCP Integration</h2>
-        <p>Run <code>pys init</code> to generate <code>.mcp.json</code> and <code>AGENTS.md</code>. The built-in <code>pys mcp</code> server exposes <code>check_virtual</code>, <code>context</code>, <code>schema</code>, and <code>run_sandbox</code> over stdio JSON-RPC 2.0:</p>
+        <p>Run <code>sabik init</code> to generate <code>.mcp.json</code> and <code>AGENTS.md</code>. The built-in <code>sabik mcp</code> server exposes <code>check_virtual</code>, <code>context</code>, <code>schema</code>, and <code>run_sandbox</code> over stdio JSON-RPC 2.0:</p>
         <pre data-lang="json" data-title=".mcp.json" data-copy><code>{
   "mcpServers": {
-    "pystrict": {
-      "command": "pys",
+    "sabik": {
+      "command": "sabik",
       "args": ["mcp"]
     }
   }
 }</code></pre>
-        <p>Agents can load compact rules via <code>pys docs --llm</code> (&lt;2,000 tokens) or the full single-file spec via <code>pys docs --llm-full</code> (also hosted at <a href="../llms.txt">/llms.txt</a> and <a href="../llms-full.txt">/llms-full.txt</a>). AI coding agents do <strong>not</strong> require the VS Code extension—they validate and fix code directly via <code>pys mcp</code> or <code>pys check --json</code>.</p>
+        <p>Agents can load compact rules via <code>sabik docs --llm</code> (&lt;2,000 tokens) or the full single-file spec via <code>sabik docs --llm-full</code> (also hosted at <a href="../llms.txt">/llms.txt</a> and <a href="../llms-full.txt">/llms-full.txt</a>). AI coding agents do <strong>not</strong> require the VS Code extension—they validate and fix code directly via <code>sabik mcp</code> or <code>sabik check --json</code>.</p>
 
         <h3>Install the Agent Skill (<code>SKILL.md</code>)</h3>
-        <p>A portable Agent Skill (<a href="https://github.com/xarhang/pystrict/blob/main/skills/pystrict/SKILL.md">skills/pystrict/SKILL.md</a>) works across Antigravity, Claude Code, Cursor, Codex, and OpenCode:</p>
-        <pre data-lang="bash" data-title="Add PyStrict Skill to AI Agents" data-copy><code>npx skills add xarhang/pystrict
+        <p>A portable Agent Skill (<a href="https://github.com/xarhang/sabik/blob/main/skills/sabik/SKILL.md">skills/sabik/SKILL.md</a>) works across Antigravity, Claude Code, Cursor, Codex, and OpenCode:</p>
+        <pre data-lang="bash" data-title="Add Sabik Skill to AI Agents" data-copy><code>npx skills add xarhang/sabik
 # Or copy manually into your agent skills folder:
-mkdir -p .agents/skills/pystrict
-curl -fsSL https://raw.githubusercontent.com/xarhang/pystrict/main/skills/pystrict/SKILL.md \
-  -o .agents/skills/pystrict/SKILL.md</code></pre>
+mkdir -p .agents/skills/sabik
+curl -fsSL https://raw.githubusercontent.com/xarhang/sabik/main/skills/sabik/SKILL.md \
+  -o .agents/skills/sabik/SKILL.md</code></pre>
       </section>
 
       <section id="sandbox" class="docs-section">
-        <h2>8. Linux Sandbox Security Model (<code>pys run --sandbox</code>)</h2>
-        <p>Inside a forked child process (<code>pre_exec</code>) on Linux (<code>x86_64</code> and <code>aarch64</code>), PyStrict layers 5 kernel &amp; runtime controls without affecting the parent <code>pys</code> / <code>pys mcp</code> process:</p>
+        <h2>8. Linux Sandbox Security Model (<code>sabik run --sandbox</code>)</h2>
+        <p>Inside a forked child process (<code>pre_exec</code>) on Linux (<code>x86_64</code> and <code>aarch64</code>), Sabik layers 5 kernel &amp; runtime controls without affecting the parent <code>sabik</code> / <code>sabik mcp</code> process:</p>
         <ul>
           <li><strong>Environment scrubbing:</strong> <code>env_clear()</code> strips host tokens/keys unless explicitly listed via <code>--allow-env</code>.</li>
           <li><strong>Resource caps (<code>setrlimit</code>):</strong> Limits CPU time (<code>--max-time-ms</code>), address space (<code>--max-mem-mb</code>), file write size (<code>RLIMIT_FSIZE</code> 64 MB), and open descriptors (<code>RLIMIT_NOFILE</code> 128).</li>
@@ -255,7 +264,7 @@ curl -fsSL https://raw.githubusercontent.com/xarhang/pystrict/main/skills/pystri
         </ul>
         <div class="callout callout-warn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-          <div>On macOS and Windows, <code>--sandbox</code> applies environment scrubbing and FFI audit hooks only (kernel Landlock and Seccomp-BPF are Linux-only). See <a href="https://github.com/xarhang/pystrict/blob/main/SECURITY.md">SECURITY.md</a> for the complete threat model.</div>
+          <div>On macOS and Windows, <code>--sandbox</code> applies environment scrubbing and FFI audit hooks only (kernel Landlock and Seccomp-BPF are Linux-only). See <a href="https://github.com/xarhang/sabik/blob/main/SECURITY.md">SECURITY.md</a> for the complete threat model.</div>
         </div>
       </section>
     </main>
@@ -271,19 +280,19 @@ curl -fsSL https://raw.githubusercontent.com/xarhang/pystrict/main/skills/pystri
       <div id="cmdk-results" class="cmdk-results"></div>
       <div class="cmdk-footer">
         <span>Use <kbd>&uarr;</kbd> <kbd>&darr;</kbd> to navigate, <kbd>Enter</kbd> to jump</span>
-        <span>PyStrict Docs</span>
+        <span>Sabik Docs</span>
       </div>
     </div>
   </div>
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <div>PyStrict (<code>pys</code>) v0.1.0 Documentation · MIT License</div>
+      <div>Sabik (<code>sabik</code>) v0.1.0 Documentation · MIT License</div>
       <div class="footer-links">
         <a href="../">Home</a>
         <a href="../llms.txt">llms.txt</a>
         <a href="../llms-full.txt">llms-full.txt</a>
-        <a href="https://github.com/xarhang/pystrict">GitHub</a>
+        <a href="https://github.com/xarhang/sabik">GitHub</a>
       </div>
     </div>
   </footer>

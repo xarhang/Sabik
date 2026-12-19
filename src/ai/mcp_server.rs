@@ -21,7 +21,7 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
             "result": {
                 "protocolVersion": "2024-11-05",
                 "serverInfo": {
-                    "name": "pystrict-mcp",
+                    "name": "sabik-mcp",
                     "version": env!("CARGO_PKG_VERSION")
                 },
                 "capabilities": {
@@ -36,7 +36,7 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
             "result": {
                 "tools": [
                     {
-                        "name": "pys_check_virtual",
+                        "name": "sabik_check_virtual",
                         "description": "Validate candidate .pys or .py code in RAM (<5ms, zero disk writes) returning unified [Type + Security Effects + Execution Tier] diagnostics.",
                         "inputSchema": {
                             "type": "object",
@@ -49,7 +49,7 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
                         }
                     },
                     {
-                        "name": "pys_context",
+                        "name": "sabik_context",
                         "description": "Return token-efficient AST symbol slice + dependency signatures + caller blast radius (works on .py and .pys).",
                         "inputSchema": {
                             "type": "object",
@@ -61,7 +61,7 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
                         }
                     },
                     {
-                        "name": "pys_explain",
+                        "name": "sabik_explain",
                         "description": "Explain native C++20 execution tiers, boxed-list marshaling costs, static effects, and fallback lines.",
                         "inputSchema": {
                             "type": "object",
@@ -72,7 +72,7 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
                         }
                     },
                     {
-                        "name": "pys_schema",
+                        "name": "sabik_schema",
                         "description": "Synthesize strict JSON Schemas for interfaces and functions targeting mcp, openai, or gemini.",
                         "inputSchema": {
                             "type": "object",
@@ -84,7 +84,7 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
                         }
                     },
                     {
-                        "name": "pys_sandbox_run",
+                        "name": "sabik_sandbox_run",
                         "description": "Execute untrusted .pys/.py code inside an isolated child Linux Landlock + Seccomp-BPF + env_clear sandbox (never restricts the MCP server).",
                         "inputSchema": {
                             "type": "object",
@@ -136,7 +136,7 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
 fn dispatch_mcp_tool(tool: &str, args: &Value) -> Value {
     match tool {
         // Moat #4: Unified <5ms RAM [Type + Security Effect + Performance Tier] check!
-        "pys_check_virtual" => {
+        "sabik_check_virtual" => {
             let path = PathBuf::from(args["path"].as_str().unwrap_or("virtual.pys"));
             let source = args["source"].as_str().unwrap_or("");
             let strict = args["strict"].as_bool().unwrap_or(false);
@@ -151,7 +151,7 @@ fn dispatch_mcp_tool(tool: &str, args: &Value) -> Value {
                 "explain": explain
             })
         }
-        "pys_context" => {
+        "sabik_context" => {
             let file = PathBuf::from(args["file"].as_str().unwrap_or(""));
             let symbol = args["symbol"].as_str();
             let Ok(src) = std::fs::read_to_string(&file) else {
@@ -164,7 +164,7 @@ fn dispatch_mcp_tool(tool: &str, args: &Value) -> Value {
                 None => json!({"error": "Parse failed", "diagnostics": compiled.diagnostics}),
             }
         }
-        "pys_explain" => {
+        "sabik_explain" => {
             let file = PathBuf::from(args["file"].as_str().unwrap_or(""));
             let Ok(src) = std::fs::read_to_string(&file) else {
                 return json!({"error": format!("Cannot read '{}'", file.display())});
@@ -178,7 +178,7 @@ fn dispatch_mcp_tool(tool: &str, args: &Value) -> Value {
                 _ => json!({"error": "Parse failed", "diagnostics": compiled.diagnostics}),
             }
         }
-        "pys_schema" => {
+        "sabik_schema" => {
             let file = PathBuf::from(args["file"].as_str().unwrap_or(""));
             let target = SchemaTarget::parse(args["target"].as_str().unwrap_or("mcp"));
             let Ok(src) = std::fs::read_to_string(&file) else {
@@ -190,7 +190,7 @@ fn dispatch_mcp_tool(tool: &str, args: &Value) -> Value {
                 None => json!({"error": "Parse failed", "diagnostics": compiled.diagnostics}),
             }
         }
-        "pys_sandbox_run" => {
+        "sabik_sandbox_run" => {
             let virtual_name = args["path"].as_str().unwrap_or("snippet.pys");
             let source = args["source"].as_str().unwrap_or("");
             let allow_net = args["allow_net"].as_bool().unwrap_or(false);

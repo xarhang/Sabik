@@ -1,10 +1,10 @@
-use pystrict::backend_py::emitter_py::emit_distributable_py_and_pyi;
-use pystrict::backend_py::transformer::emit_runtime_python;
-use pystrict::diagnostics::{apply_fix_patches, ErrorCode};
-use pystrict::frontend::compile_source;
-use pystrict::ir::analysis::ExecTier;
-use pystrict::project::scaffold::init_project;
-use pystrict::runtime::executor::{execute_file, run_test_suite};
+use sabik::backend_py::emitter_py::emit_distributable_py_and_pyi;
+use sabik::backend_py::transformer::emit_runtime_python;
+use sabik::diagnostics::{apply_fix_patches, ErrorCode};
+use sabik::frontend::compile_source;
+use sabik::ir::analysis::ExecTier;
+use sabik::project::scaffold::init_project;
+use sabik::runtime::executor::{execute_file, run_test_suite};
 use std::path::Path;
 use std::process::Command;
 
@@ -211,15 +211,15 @@ fn init_scaffold_and_llms_spec_budget() {
     let _ = std::fs::remove_dir_all(&dir);
     let created = init_project(&dir, true).unwrap();
     assert_eq!(created.len(), 4);
-    assert!(dir.join("pys.toml").is_file());
+    assert!(dir.join("sabik.toml").is_file());
     assert!(dir.join(".vscode/settings.json").is_file());
     assert!(dir.join(".mcp.json").is_file());
     assert!(dir.join("AGENTS.md").is_file());
     let _ = std::fs::remove_dir_all(&dir);
 
     // Verify llms.txt stays well under 2,000 tokens (~8,000 chars)
-    assert!(pystrict::LLMS_SPEC.len() < 5000);
-    assert!(pystrict::LLMS_SPEC.contains("E012"));
+    assert!(sabik::LLMS_SPEC.len() < 5000);
+    assert!(sabik::LLMS_SPEC.contains("E012"));
 }
 
 #[test]

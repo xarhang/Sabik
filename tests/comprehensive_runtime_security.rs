@@ -1,12 +1,12 @@
-use pystrict::ai::mcp_server::handle_mcp_request;
-use pystrict::lsp::server::{handle_lsp_message, LspState};
-use pystrict::runtime::executor::execute_file;
-use pystrict::runtime::sandbox::{execute_in_sandbox, SandboxPolicy};
+use sabik::ai::mcp_server::handle_mcp_request;
+use sabik::lsp::server::{handle_lsp_message, LspState};
+use sabik::runtime::executor::execute_file;
+use sabik::runtime::sandbox::{execute_in_sandbox, SandboxPolicy};
 use serde_json::json;
 use std::process::Command;
 
 fn pys_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_pys")
+    env!("CARGO_BIN_EXE_sabik")
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn lsp_did_change_clears_diagnostics_when_fixed() {
         "params": {
             "textDocument": {
                 "uri": uri,
-                "languageId": "pystrict",
+                "languageId": "sabik",
                 "version": 1,
                 "text": "def f(x: int) -> int:\n    return \"bad\"\n"
             }

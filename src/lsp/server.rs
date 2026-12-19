@@ -52,7 +52,7 @@ pub fn handle_lsp_message(msg: &Value, state: &mut LspState) -> Vec<Value> {
                     "hoverProvider": true
                 },
                 "serverInfo": {
-                    "name": "pystrict-lsp",
+                    "name": "sabik-lsp",
                     "version": env!("CARGO_PKG_VERSION")
                 }
             }
@@ -201,7 +201,7 @@ fn compile_and_cache(uri: &str, text: &str) -> CachedDocument {
                 },
                 "severity": sev,
                 "code": d.code.as_str(),
-                "source": "pystrict",
+                "source": "sabik",
                 "message": d.message
             })
         })

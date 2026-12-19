@@ -1,4 +1,6 @@
-use pystrict::runtime::embedded_py::execute_embedded;
+#![cfg(feature = "embedded")]
+
+use sabik::runtime::embedded_py::execute_embedded;
 use std::path::Path;
 
 #[test]

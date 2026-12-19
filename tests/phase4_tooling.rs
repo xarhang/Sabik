@@ -1,7 +1,7 @@
-use pystrict::backend_py::formatter::format_pys_source;
-use pystrict::codegen::bundler::build_standalone;
-use pystrict::lsp::server::{handle_lsp_message, LspState};
-use pystrict::project::config::TargetCpu;
+use sabik::backend_py::formatter::format_pys_source;
+use sabik::codegen::bundler::build_standalone;
+use sabik::lsp::server::{handle_lsp_message, LspState};
+use sabik::project::config::TargetCpu;
 use serde_json::json;
 use std::path::Path;
 use std::process::Command;
@@ -30,8 +30,8 @@ fn build_standalone_produces_executable_portable_artifact() {
     // Verify true portability: NO hardcoded build-machine cache paths in built executable!
     let built_text = std::fs::read_to_string(&built).unwrap();
     assert!(
-        !built_text.contains("/.pys/cache/"),
-        "Built artifact must embed .so bytes rather than hardcoding host /.pys/cache/ paths"
+        !built_text.contains("/.sabik/cache/") && !built_text.contains("/.pys/cache/"),
+        "Built artifact must embed .so bytes rather than hardcoding host cache paths"
     );
     assert!(built_text.contains("_pys_extract_so("));
 
@@ -55,7 +55,7 @@ fn lsp_server_publishes_diagnostics_and_hover_tier_info() {
         &mut state,
     );
     assert_eq!(init.len(), 1);
-    assert_eq!(init[0]["result"]["serverInfo"]["name"], "pystrict-lsp");
+    assert_eq!(init[0]["result"]["serverInfo"]["name"], "sabik-lsp");
 
     let uri = "file:///tmp/lsp_demo.pys";
     let bad_src = "@pure\ndef f(x: int) -> int:\n    return \"oops\"\n";

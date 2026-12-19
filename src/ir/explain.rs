@@ -40,7 +40,7 @@ pub fn format_explain_json(report: &ExplainReport) -> String {
 pub fn format_explain_human(report: &ExplainReport) -> String {
     let mut out = String::new();
     out.push_str(&format!(
-        "PyStrict Explain: {} (strict={}, effects=[{}])\n",
+        "Sabik Explain: {} (strict={}, effects=[{}])\n",
         report.file,
         report.strict_mode,
         report.module_effects.join(", ")

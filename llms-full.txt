@@ -1,15 +1,15 @@
-# PyStrict (`pys`) — Complete AI-Agent & Developer Reference (`llms-full.txt`)
+# Sabik (`sabik`) — Complete AI-Agent & Developer Reference (`llms-full.txt`)
 
-> Concise summary: run `pys docs --llm` or read `llms.txt`.
+> Concise summary: run `sabik docs --llm` or read `llms.txt`.
 
-PyStrict (`pys`) is a Rust single-binary CLI, strict static type checker, hybrid C++20 hot-loop compiler, and Linux kernel sandbox for Python 3.12+ (parsed with `ruff_python_parser` targeting Python 3.14).
+Sabik (`sabik`) is a Rust single-binary CLI, strict static type checker, hybrid C++20 hot-loop compiler, and Linux kernel sandbox for Python 3.12+ (parsed with `ruff_python_parser` targeting Python 3.14).
 
 ---
 
 ## 1. File Modes & Opt-In Rules
 
 - **`.pys` files:** Strict static mode enabled automatically, ergonomic `interface` and `{ key: type }` syntax enabled, auto-imported typing prelude active.
-- **`.py` files:** 100% standard Python compatibility (`pys check` only enforces strict rules if `# pys: strict` is near the top of the file or `--strict` is passed). Pure numeric loops in `.py` files can still qualify for C++20 acceleration.
+- **`.py` files:** 100% standard Python compatibility (`sabik check` only enforces strict rules if `# sabik: strict` is near the top of the file or `--strict` is passed). Pure numeric loops in `.py` files can still qualify for C++20 acceleration.
 
 ---
 
@@ -30,7 +30,7 @@ interface User:
     addr: Address
 ```
 - `interface` is contextually lowered to `class     User` with 0-byte offset shift (preserving exact line/column numbers and allowing `interface: str = "eth0"` as a variable name).
-- Exported as PEP-649-safe `TypedDict` in `pys emit-py` and lowered to packed C++20 structs (`PysStruct_User`, `PysSliceStruct_User`) in native loops.
+- Exported as PEP-649-safe `TypedDict` in `sabik emit-py` and lowered to packed C++20 structs (`PysStruct_User`, `PysSliceStruct_User`) in native loops.
 
 ### Inline Structural Object Types (including keyword keys)
 ```python
@@ -47,9 +47,9 @@ def route(msg: { "from": str, "class": str }) -> str:
 - **`Protocol`:** Structural conformance checks verifying required methods and attributes on concrete classes.
 - **`@dataclass` & class methods:** Synthesizes typed constructors, tracks inheritance, and checks instance method signatures.
 - **Multi-file `.pys` projects (`examples/multi_file_app/`):**
-  - `pys check <dir>` checks all `.pys` (and strict `.py`) files with cross-module `interface`/`Protocol` stub resolution.
-  - `pys run main.pys` recursively stages and compiles imported local `.pys` modules (including C++20 native bridges) automatically, with or without `--embedded`.
-  - `pys emit-py <dir> --out-dir <dir>` exports plain `.py` and `.pyi` files across a directory tree.
+  - `sabik check <dir>` checks all `.pys` (and strict `.py`) files with cross-module `interface`/`Protocol` stub resolution.
+  - `sabik run main.pys` recursively stages and compiles imported local `.pys` modules (including C++20 native bridges) automatically, with or without `--embedded`.
+  - `sabik emit-py <dir> --out-dir <dir>` exports plain `.py` and `.pyi` files across a directory tree.
 
 ### Type Narrowing & `async` / `await`
 ```python
@@ -116,7 +116,7 @@ Semantics preserved identically to CPython:
 - **Banker's rounding:** `round(2.5) == 2`.
 - **Overflow & Traps:** `__builtin_*_overflow` + `abs(INT64_MIN)` + `INT64_MIN // -1` + out-of-range `int(float)` + large `<<` trap back to CPython `int` (arbitrary precision); division by 0, `range(..., 0)`/`int(NaN)`, and out-of-bounds indices raise `ZeroDivisionError`, `ValueError`, and `IndexError` cleanly.
 - **Buffer & UTF-8 Safety:** Bridge checks 1D, `itemsize == 8`, format (`q`/`l`/`d`), `readonly` on mutations, and `c_contiguous`; non-ASCII strings and non-contiguous slices fall back cleanly to Python.
-- **Caching:** Per-region SHA-256 shared libraries cached under `~/.pys/cache/` via atomic temp+rename publishing.
+- **Caching:** Per-region SHA-256 shared libraries cached under `~/.sabik/cache/` via atomic temp+rename publishing.
 
 ---
 
@@ -124,47 +124,47 @@ Semantics preserved identically to CPython:
 
 | Command | Purpose | Key Flags |
 | :--- | :--- | :--- |
-| `pys check <file\|dir>` | Static type & capability check | `--json`, `--fix`, `--stdin --as <path>`, `--strict` |
-| `pys run <file>` | Hybrid C++20 + Python run (auto-stages local `.pys`) | `--strict`, `--embedded`, `--sandbox` |
-| `pys test [target]` | Run `test_*.pys`/`test_*.py` | `--json`, `--fuzz` |
-| `pys explain <file>` | Show execution tiers & effects | `--json` |
-| `pys inspect <file>` | Print emitted Python or C++20 | `--target py\|cpp` |
-| `pys context <file[:sym]>` | Extract minimal AST context slice | `--json` |
-| `pys schema <file>` | Generate tool/output schemas | `--target mcp\|openai\|gemini` |
-| `pys emit-py <file\|dir>` | Export plain `.py` + `.pyi` | `--out-dir <dir>` |
-| `pys build <file>` | Bundle standalone executable | `-o <out>`, `--target-cpu portable\|native` |
-| `pys fmt <file>` | Format `.pys` / `.py` | `--check` |
-| `pys add <pkgs...>` | Install packages into `.venv` | — |
-| `pys init [dir]` | Scaffold config/IDE/MCP/AGENTS | `--force` |
-| `pys docs` | Print docs for AI agents | `--llm`, `--llm-full` |
-| `pys lsp` | Start incremental stdio LSP | — |
-| `pys mcp` | Start stdio MCP JSON-RPC server | — |
+| `sabik check <file\|dir>` | Static type & capability check | `--json`, `--fix`, `--stdin --as <path>`, `--strict` |
+| `sabik run <file>` | Hybrid C++20 + Python run (auto-stages local `.pys`) | `--strict`, `--embedded`, `--sandbox` |
+| `sabik test [target]` | Run `test_*.pys`/`test_*.py` | `--json`, `--fuzz` |
+| `sabik explain <file>` | Show execution tiers & effects | `--json` |
+| `sabik inspect <file>` | Print emitted Python or C++20 | `--target py\|cpp` |
+| `sabik context <file[:sym]>` | Extract minimal AST context slice | `--json` |
+| `sabik schema <file>` | Generate tool/output schemas | `--target mcp\|openai\|gemini` |
+| `sabik emit-py <file\|dir>` | Export plain `.py` + `.pyi` | `--out-dir <dir>` |
+| `sabik build <file>` | Bundle standalone executable | `-o <out>`, `--target-cpu portable\|native` |
+| `sabik fmt <file>` | Format `.pys` / `.py` | `--check` |
+| `sabik add <pkgs...>` | Install packages into `.venv` | — |
+| `sabik init [dir]` | Scaffold config/IDE/MCP/AGENTS | `--force` |
+| `sabik docs` | Print docs for AI agents | `--llm`, `--llm-full` |
+| `sabik lsp` | Start incremental stdio LSP | — |
+| `sabik mcp` | Start stdio MCP JSON-RPC server | — |
 
-Sandbox flags on `pys run --sandbox`:
+Sandbox flags on `sabik run --sandbox`:
 `--allow-read <path>`, `--allow-write <path>`, `--allow-net`, `--allow-env <VAR>`, `--max-time-ms <ms>` (default `5000`), `--max-mem-mb <mb>` (default `512`).
 
 ---
 
-## 6. AI Coding Agent Workflow & MCP Server (`pys mcp`)
+## 6. AI Coding Agent Workflow & MCP Server (`sabik mcp`)
 
-Configure `.mcp.json` (generated by `pys init`):
+Configure `.mcp.json` (generated by `sabik init`):
 ```json
 {
   "mcpServers": {
-    "pystrict": {
-      "command": "pys",
+    "sabik": {
+      "command": "sabik",
       "args": ["mcp"]
     }
   }
 }
 ```
-MCP tools exposed by `pys mcp`:
+MCP tools exposed by `sabik mcp`:
 - `check_virtual(virtual_path, content)` — unified Type + Effect + Perf-Tier check without touching disk.
 - `context(file, symbol?)` — returns target source, dependency signatures, and caller blast radius.
 - `schema(file, target)` — exports `mcp` / `openai` / `gemini` JSON Schemas.
 - `run_sandbox(file, allow_net?)` — runs `.pys`/`.py` in an isolated child sandbox.
 
-JSON diagnostic schema (`pys check <file> --json`):
+JSON diagnostic schema (`sabik check <file> --json`):
 ```json
 {
   "status": "error",
@@ -202,7 +202,7 @@ JSON diagnostic schema (`pys check <file> --json`):
 
 ---
 
-## 8. Linux Sandbox Threat Model (`pys run --sandbox`)
+## 8. Linux Sandbox Threat Model (`sabik run --sandbox`)
 
 Inside a forked child process (`pre_exec`) on Linux (`x86_64` / `aarch64`):
 1. `Command::env_clear()` scrubs inherited environment secrets.

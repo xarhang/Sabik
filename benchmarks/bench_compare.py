@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Multi-axis empirical benchmark comparing PyStrict (`pys`) against CPython,
+"""Multi-axis empirical benchmark comparing Sabik (`sabik`) against CPython,
 raw C++20 (-O3), stacked Python tools (Pydantic/Mypy/ty/Pyright/Cython/Numba/Docker
 when installed), and optional `x2`/`Pon` compiler slots (`PYS_BENCH_X2`, `PYS_BENCH_PON`).
 
@@ -23,7 +23,7 @@ import tempfile
 import time
 from typing import Any
 
-PYS_BIN = os.environ.get("PYS_BIN", "./target/release/pys")
+PYS_BIN = os.environ.get("PYS_BIN", "./target/release/sabik")
 DOCKER_IMAGE = os.environ.get("PYS_BENCH_DOCKER_IMAGE", "python:3.13-slim")
 ITERS = 2_000_000
 INTERNAL_CALLS = 100_000
@@ -325,7 +325,7 @@ def run_suite_compute(td: str) -> dict[str, Any]:
         "overflow_exact": True,
     }
 
-    # PyStrict cold & warm (isolated cache dir)
+    # Sabik cold & warm (isolated cache dir)
     cold_cache = os.path.join(td, "pys_cache_cold")
     env_cold = os.environ.copy()
     env_cold["PYS_CACHE_DIR"] = cold_cache
@@ -333,7 +333,7 @@ def run_suite_compute(td: str) -> dict[str, Any]:
     cold_out = subprocess.run([PYS_BIN, "run", pys_file], env=env_cold, capture_output=True, text=True, check=True)
     cold_wall_ms = (time.perf_counter() - t0) * 1000
     cold_kv = parse_kv(cold_out.stdout, "COMPUTE")
-    res["runners"]["pystrict_cold"] = {
+    res["runners"]["sabik_cold"] = {
         "wall_total_ms": round(cold_wall_ms, 2),
         "sum_sq_ms": float(cold_kv["sum_sq"]),
         "dot_f64_ms": float(cold_kv["dot_f64"]),
@@ -343,7 +343,7 @@ def run_suite_compute(td: str) -> dict[str, Any]:
 
     warm_out = subprocess.run([PYS_BIN, "run", pys_file], env=env_cold, capture_output=True, text=True, check=True)
     warm_kv = parse_kv(warm_out.stdout, "COMPUTE")
-    res["runners"]["pystrict_warm"] = {
+    res["runners"]["sabik_warm"] = {
         "sum_sq_ms": float(warm_kv["sum_sq"]),
         "dot_f64_ms": float(warm_kv["dot_f64"]),
         "struct_loop_ms": float(warm_kv["struct_loop"]),
@@ -512,7 +512,7 @@ def run_suite_validation(td: str) -> dict[str, Any]:
 
     pys_out = subprocess.run([PYS_BIN, "run", vpys], capture_output=True, text=True, check=True)
     pys_kv = parse_kv(pys_out.stdout, "VAL")
-    res["runners"]["pystrict_default"] = {
+    res["runners"]["sabik_default"] = {
         "internal_ms": float(pys_kv["internal"]),
         "json_ms": float(pys_kv["json"]),
     }
@@ -520,12 +520,12 @@ def run_suite_validation(td: str) -> dict[str, Any]:
     emb = subprocess.run([PYS_BIN, "run", "--embedded", vpys], capture_output=True, text=True)
     if emb.returncode == 0:
         emb_kv = parse_kv(emb.stdout, "VAL")
-        res["runners"]["pystrict_embedded_serde"] = {
+        res["runners"]["sabik_embedded_serde"] = {
             "internal_ms": float(emb_kv["internal"]),
             "json_ms": float(emb_kv["json"]),
         }
     else:
-        res["runners"]["pystrict_embedded_serde"] = {"status": "failed", "stderr": emb.stderr[-200:]}
+        res["runners"]["sabik_embedded_serde"] = {"status": "failed", "stderr": emb.stderr[-200:]}
 
     if has_module("pydantic"):
         pyd_code = f"""
@@ -577,9 +577,9 @@ def run_suite_ai_latency(td: str) -> dict[str, Any]:
         time_cmd_ms([PYS_BIN, "check", "--stdin", "--as", "sample.pys", "--json"], input_text=TYPECHECK_SAMPLE_PY, repeats=3),
         2,
     )
-    res["runners"]["pys_explain_json_ms"] = round(time_cmd_ms([PYS_BIN, "explain", sample, "--json"], repeats=3), 2)
+    res["runners"]["sabik_explain_json_ms"] = round(time_cmd_ms([PYS_BIN, "explain", sample, "--json"], repeats=3), 2)
 
-    # Persistent `pys mcp` check_virtual round-trip in RAM
+    # Persistent `sabik mcp` check_virtual round-trip in RAM
     proc = subprocess.Popen([PYS_BIN, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         assert proc.stdin and proc.stdout

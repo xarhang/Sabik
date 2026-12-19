@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://xarhang.github.io/pystrict/sitemap.xml
+Sitemap: https://xarhang.github.io/sabik/sitemap.xml

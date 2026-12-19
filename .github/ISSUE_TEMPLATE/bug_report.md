@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a bug in PyStrict (`pys`)
+about: Report a bug in Sabik (`sabik`)
 title: "[Bug]: "
 labels: bug
 assignees: ""
@@ -18,9 +18,9 @@ Paste the smallest `.pys` or `.py` file that triggers the issue:
 
 ## Command & Output
 ```bash
-pys check repro.pys --json
+sabik check repro.pys --json
 # or
-pys run repro.pys
+sabik run repro.pys
 ```
 
 Expected behavior:
@@ -28,7 +28,7 @@ Actual behavior / stderr / JSON output:
 
 ## Environment
 - OS & Kernel: (e.g., `uname -a`)
-- `pys` version / commit: (e.g., `pys --version` or `git rev-parse --short HEAD`)
+- `pys` version / commit: (e.g., `sabik --version` or `git rev-parse --short HEAD`)
 - Python version: (`python3 --version`)
 - C++ compiler: (`g++ --version` or `clang++ --version`, or "none")
 - Rust version (if built from source): (`rustc --version`)

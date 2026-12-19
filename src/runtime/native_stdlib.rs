@@ -162,7 +162,7 @@ fn compile_pys_module(path: &str) -> PyResult<String> {
             .map(|d| format!("{}:{}: {} {}", d.line, d.column, d.code.as_str(), d.message))
             .collect();
         return Err(PyRuntimeError::new_err(format!(
-            "PyStrict compile error in '{}':\n{}",
+            "Sabik compile error in '{}':\n{}",
             path,
             msgs.join("\n")
         )));

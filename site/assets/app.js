@@ -114,7 +114,7 @@
 
   function highlightBash(text) {
     const BASH_TOKENS =
-      /(#[^\n]*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(--?[A-Za-z0-9_-]+)|(\b(?:git|cd|pys|cargo|python3|ln|export|check|run|explain|inspect|emit-py|init|build|fmt|add|context|schema|test|docs|lsp|mcp)\b)/g;
+      /(#[^\n]*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(--?[A-Za-z0-9_-]+)|(\b(?:git|cd|sabik|pys|pip|uv|irm|curl|cargo|python3|ln|export|check|run|explain|inspect|emit-py|init|build|fmt|add|context|schema|test|docs|lsp|mcp)\b)/g;
     return text
       .split("\n")
       .map((line) => {

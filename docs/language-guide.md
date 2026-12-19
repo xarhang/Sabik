@@ -1,6 +1,6 @@
-# PyStrict (`.pys`) Language Guide
+# Sabik (`.pys`) Language Guide
 
-PyStrict is a strict-typed superset of Python 3.12+ (parsed with a Python 3.14 grammar). Standard `.py` files run unchanged; `.pys` files (and `.py` files with `# pys: strict` at the top) enable strict static checking and ergonomic type syntax.
+Sabik is a strict-typed superset of Python 3.12+ (parsed with a Python 3.14 grammar). Standard `.py` files run unchanged; `.pys` files (and `.py` files with `# sabik: strict` at the top) enable strict static checking and ergonomic type syntax.
 
 ---
 
@@ -16,7 +16,7 @@ interface User:
 ```
 
 - Lowered at parse time with 0-byte offset shifting so line and column numbers in diagnostics and tracebacks remain exact.
-- Exported as PEP-649-compatible `TypedDict` definitions in generated Python (`pys emit-py`).
+- Exported as PEP-649-compatible `TypedDict` definitions in generated Python (`sabik emit-py`).
 - Lowered to packed C++20 structs when passed to native-compiled numeric functions (including `list[User]` contiguous struct slices).
 - `interface` is a contextual keyword only at statement start (`interface Name:`), so using `interface` as a variable name (`interface: str = "eth0"`) still works.
 
@@ -60,9 +60,9 @@ Strict checking rules:
 
 ### Multi-File `.pys` Projects
 Local `.pys` modules can import `interface`, `Protocol`, `@dataclass`, and typed functions across files (see `examples/multi_file_app/`):
-- `pys check examples/multi_file_app` checks every module in the directory with cross-module stub resolution.
-- `pys run examples/multi_file_app/main.pys` recursively stages and compiles imported local `.pys` modules (including C++20 native bridges) automatically, with or without `--embedded`.
-- `pys emit-py examples/multi_file_app --out-dir dist/` exports standard `.py` and `.pyi` files for the directory.
+- `sabik check examples/multi_file_app` checks every module in the directory with cross-module stub resolution.
+- `sabik run examples/multi_file_app/main.pys` recursively stages and compiles imported local `.pys` modules (including C++20 native bridges) automatically, with or without `--embedded`.
+- `sabik emit-py examples/multi_file_app --out-dir dist/` exports standard `.py` and `.pyi` files for the directory.
 
 ---
 
@@ -79,7 +79,7 @@ order: Order = parse_json[Order]('{"id": 42, "total": 19.5}')
 ```
 
 - Validates fields and types against compile-time schema tables; invalid payloads raise a runtime validation error.
-- In `pys run --embedded` mode, `parse_json[T]` automatically routes JSON parsing through Rust's `serde_json` (`pys_native.json_loads`).
+- In `sabik run --embedded` mode, `parse_json[T]` automatically routes JSON parsing through Rust's `serde_json` (`pys_native.json_loads`).
 - `schema_of[Order]()` returns the JSON Schema dictionary at runtime.
 
 ---
@@ -98,13 +98,13 @@ def load_config(path: str) -> str:
     return open(path).read()
 ```
 
-If a `@pure` function transitively calls another function that reads files, accesses environment variables, opens sockets, or runs subprocesses, `pys check` reports `E011` with the call chain.
+If a `@pure` function transitively calls another function that reads files, accesses environment variables, opens sockets, or runs subprocesses, `sabik check` reports `E011` with the call chain.
 
 ---
 
 ## 6. Native C++20 Loops & `par_range`
 
-Pure typed functions with numeric `for` loops over `range(...)`, `par_range(...)`, `i64_array`, `f64_array`, `memoryview`, scalar `interface`, or `list[Interface]` are compiled automatically to C++20 shared libraries and cached per region under `~/.pys/cache/`:
+Pure typed functions with numeric `for` loops over `range(...)`, `par_range(...)`, `i64_array`, `f64_array`, `memoryview`, scalar `interface`, or `list[Interface]` are compiled automatically to C++20 shared libraries and cached per region under `~/.sabik/cache/`:
 
 ```python
 def sum_sq(n: int) -> int:
@@ -120,7 +120,7 @@ def par_sum_sq(n: int) -> int:
     return total
 ```
 
-- Use `pys explain <file>` to inspect which execution tier each function receives (`native-simd-nogil`, `native-scalar`, `python-zero-cost`, or `python-fallback`) and why.
-- Use `pys inspect <file> --target cpp` to view the exact C++20 code generated.
+- Use `sabik explain <file>` to inspect which execution tier each function receives (`native-simd-nogil`, `native-scalar`, `python-zero-cost`, or `python-fallback`) and why.
+- Use `sabik inspect <file> --target cpp` to view the exact C++20 code generated.
 - Non-reductive shared mutations inside `par_range` are rejected at compile time with `E012`.
-- Without a C++ compiler (or with `PYS_NO_CXX=1`), functions fall back cleanly to CPython with identical semantics.
+- Without a C++ compiler (or with `SABIK_NO_CXX=1`), functions fall back cleanly to CPython with identical semantics.

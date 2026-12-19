@@ -26,13 +26,15 @@ pub struct CompiledArtifact {
 }
 
 /// Auto-detect C++20 compiler in empirically measured speed order:
-/// `PYS_CXX` env override -> `g++` (130ms) -> `clang++` (280ms) -> `zig c++`.
-/// Returns `None` if `PYS_NO_CXX=1` or no compiler is installed (graceful Tier-3 Python fallback!).
+/// `SABIK_CXX`/`PYS_CXX` env override -> `g++` (130ms) -> `clang++` (280ms) -> `zig c++`.
+/// Returns `None` if `SABIK_NO_CXX=1`, `PYS_NO_CXX=1`, or no compiler is installed (graceful Tier-3 Python fallback!).
 pub fn detect_cxx() -> Option<CppToolchain> {
-    if std::env::var("PYS_NO_CXX").as_deref() == Ok("1") {
+    if std::env::var("SABIK_NO_CXX").as_deref() == Ok("1")
+        || std::env::var("PYS_NO_CXX").as_deref() == Ok("1")
+    {
         return None;
     }
-    if let Ok(custom) = std::env::var("PYS_CXX") {
+    if let Ok(custom) = std::env::var("SABIK_CXX").or_else(|_| std::env::var("PYS_CXX")) {
         if !custom.trim().is_empty() {
             return Some(CppToolchain {
                 program: custom.clone(),
@@ -73,7 +75,7 @@ fn cpu_fingerprint(target: TargetCpu) -> String {
     }
 }
 
-/// Compile or load cached `.so` artifact for a single native region (`~/.pys/cache/<cpu_fp>_<sha256>/`).
+/// Compile or load cached `.so` artifact for a single native region (`~/.sabik/cache/<cpu_fp>_<sha256>/`).
 /// Per-region caching guarantees `0ms` recompilation when caller glue (`main()`) changes!
 pub fn compile_or_load_region(
     region: &GeneratedCppRegion,

@@ -1,8 +1,9 @@
-use pystrict::codegen::cpp_gen::generate_cpp_regions;
-use pystrict::diagnostics::ErrorCode;
-use pystrict::frontend::compile_source;
-use pystrict::runtime::embedded_py::execute_embedded;
-use pystrict::runtime::executor::execute_file;
+use sabik::codegen::cpp_gen::generate_cpp_regions;
+use sabik::diagnostics::ErrorCode;
+use sabik::frontend::compile_source;
+#[cfg(feature = "embedded")]
+use sabik::runtime::embedded_py::execute_embedded;
+use sabik::runtime::executor::execute_file;
 use std::path::Path;
 use std::process::Command;
 
@@ -222,17 +223,20 @@ fn multi_file_app_checks_runs_both_modes_and_emits_py() {
         out.stdout
     );
 
-    // 3. Embedded PyO3 mode
-    let emb = execute_embedded(&main_pys, false).unwrap();
-    assert_eq!(emb.exit_code, 0, "embedded stderr: {}", emb.stderr);
-    assert!(
-        emb.stdout.contains("NOTIONAL: 3255.0"),
-        "emb stdout: {}",
-        emb.stdout
-    );
+    // 3. Embedded PyO3 mode (when built with default `embedded` feature)
+    #[cfg(feature = "embedded")]
+    {
+        let emb = execute_embedded(&main_pys, false).unwrap();
+        assert_eq!(emb.exit_code, 0, "embedded stderr: {}", emb.stderr);
+        assert!(
+            emb.stdout.contains("NOTIONAL: 3255.0"),
+            "emb stdout: {}",
+            emb.stdout
+        );
+    }
 
     // 4. Directory `pys check` and `pys emit-py` via CLI binary
-    let bin = env!("CARGO_BIN_EXE_pys");
+    let bin = env!("CARGO_BIN_EXE_sabik");
     let chk = Command::new(bin)
         .args(["check", "examples/multi_file_app", "--json"])
         .output()

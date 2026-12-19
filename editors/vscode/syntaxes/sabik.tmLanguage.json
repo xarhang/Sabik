@@ -1,22 +1,22 @@
 {
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
-  "name": "PyStrict",
-  "scopeName": "source.pystrict",
+  "name": "Sabik",
+  "scopeName": "source.sabik",
   "patterns": [
     {
-      "name": "meta.interface.pystrict",
+      "name": "meta.interface.sabik",
       "match": "^(\\s*)(interface)\\s+([A-Za-z_][A-Za-z0-9_]*)",
       "captures": {
-        "2": { "name": "storage.type.class.python keyword.declaration.interface.pystrict" },
+        "2": { "name": "storage.type.class.python keyword.declaration.interface.sabik" },
         "3": { "name": "entity.name.type.class.python" }
       }
     },
     {
-      "name": "support.type.pystrict",
+      "name": "support.type.sabik",
       "match": "\\b(i64_array|f64_array|par_range|parse_json|schema_of)\\b"
     },
     {
-      "name": "entity.name.function.decorator.pystrict",
+      "name": "entity.name.function.decorator.sabik",
       "match": "@(pure|allow|fast_math)\\b"
     },
     {

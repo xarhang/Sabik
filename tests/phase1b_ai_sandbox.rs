@@ -1,9 +1,9 @@
-use pystrict::ai::context_slicer::slice_symbol_context;
-use pystrict::ai::fuzzer::run_type_directed_fuzzer;
-use pystrict::ai::mcp_server::handle_mcp_request;
-use pystrict::ai::schema_gen::{synthesize_module_schemas, SchemaTarget};
-use pystrict::frontend::compile_source;
-use pystrict::runtime::sandbox::{execute_in_sandbox, SandboxPolicy};
+use sabik::ai::context_slicer::slice_symbol_context;
+use sabik::ai::fuzzer::run_type_directed_fuzzer;
+use sabik::ai::mcp_server::handle_mcp_request;
+use sabik::ai::schema_gen::{synthesize_module_schemas, SchemaTarget};
+use sabik::frontend::compile_source;
+use sabik::runtime::sandbox::{execute_in_sandbox, SandboxPolicy};
 use serde_json::json;
 use std::path::Path;
 
@@ -146,7 +146,7 @@ fn type_directed_fuzzer_catches_zero_division_edge_case() {
 fn mcp_server_handles_initialize_check_virtual_and_sandbox_run() {
     let init =
         handle_mcp_request(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"})).unwrap();
-    assert_eq!(init["result"]["serverInfo"]["name"], "pystrict-mcp");
+    assert_eq!(init["result"]["serverInfo"]["name"], "sabik-mcp");
 
     let list =
         handle_mcp_request(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
@@ -158,7 +158,7 @@ fn mcp_server_handles_initialize_check_virtual_and_sandbox_run() {
         "id": 3,
         "method": "tools/call",
         "params": {
-            "name": "pys_check_virtual",
+            "name": "sabik_check_virtual",
             "arguments": {
                 "path": "virtual.pys",
                 "source": "@pure\ndef kernel(n: int) -> int:\n    s = 0\n    for i in range(n):\n        s += i\n    return s\n"
@@ -177,7 +177,7 @@ fn mcp_server_handles_initialize_check_virtual_and_sandbox_run() {
         "id": 4,
         "method": "tools/call",
         "params": {
-            "name": "pys_sandbox_run",
+            "name": "sabik_sandbox_run",
             "arguments": {
                 "path": "calc.pys",
                 "source": "def sq(x: int) -> int:\n    return x * x\nprint(sq(9))\n"

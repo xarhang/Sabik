@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest an improvement or new capability for PyStrict (`pys`)
+about: Suggest an improvement or new capability for Sabik (`sabik`)
 title: "[Feature]: "
 labels: enhancement
 assignees: ""

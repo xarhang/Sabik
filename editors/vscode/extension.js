@@ -227,7 +227,91 @@ function startLsp(context) {
             : res.contents.value || "";
         return value ? new vscode.Hover(new vscode.MarkdownString(value)) : null;
       },
-    })
+    }),
+    vscode.languages.registerCodeActionsProvider("sabik", {
+      async provideCodeActions(doc, range) {
+        const res = await sendRequest("textDocument/codeAction", {
+          textDocument: { uri: doc.uri.toString() },
+          range: {
+            start: { line: range.start.line, character: range.start.character },
+            end: { line: range.end.line, character: range.end.character },
+          },
+          context: { diagnostics: [] },
+        });
+        if (!Array.isArray(res)) {
+          return [];
+        }
+        return res.map((a) => {
+          const action = new vscode.CodeAction(
+            a.title || "Sabik fix",
+            vscode.CodeActionKind.QuickFix
+          );
+          if (a.isPreferred) {
+            action.isPreferred = true;
+          }
+          if (a.edit && a.edit.changes) {
+            const edit = new vscode.WorkspaceEdit();
+            for (const [targetUri, edits] of Object.entries(a.edit.changes)) {
+              const uriObj = vscode.Uri.parse(targetUri);
+              for (const te of edits || []) {
+                const s = te.range?.start || { line: 0, character: 0 };
+                const e = te.range?.end || s;
+                edit.replace(
+                  uriObj,
+                  new vscode.Range(s.line, s.character, e.line, e.character),
+                  te.newText || ""
+                );
+              }
+            }
+            action.edit = edit;
+          }
+          return action;
+        });
+      },
+    }),
+    vscode.languages.registerDefinitionProvider("sabik", {
+      async provideDefinition(doc, position) {
+        const res = await sendRequest("textDocument/definition", {
+          textDocument: { uri: doc.uri.toString() },
+          position: { line: position.line, character: position.character },
+        });
+        if (!res || !res.uri || !res.range) {
+          return null;
+        }
+        const s = res.range.start || { line: 0, character: 0 };
+        const e = res.range.end || s;
+        return new vscode.Location(
+          vscode.Uri.parse(res.uri),
+          new vscode.Range(s.line, s.character, e.line, e.character)
+        );
+      },
+    }),
+    vscode.languages.registerCompletionItemProvider(
+      "sabik",
+      {
+        async provideCompletionItems(doc, position) {
+          const res = await sendRequest("textDocument/completion", {
+            textDocument: { uri: doc.uri.toString() },
+            position: { line: position.line, character: position.character },
+          });
+          const list = Array.isArray(res) ? res : res?.items || [];
+          return list.map((it) => {
+            const item = new vscode.CompletionItem(
+              it.label,
+              typeof it.kind === "number" ? it.kind - 1 : vscode.CompletionItemKind.Text
+            );
+            if (it.detail) {
+              item.detail = it.detail;
+            }
+            return item;
+          });
+        },
+      },
+      ".",
+      "[",
+      '"',
+      "'"
+    )
   );
 }
 

@@ -1,7 +1,7 @@
 use crate::frontend::parser::parse_module_py314;
 use crate::frontend::preprocessor::preprocess_pys;
 use crate::frontend::types::{
-    FieldSig, FunctionSig, LiteralValue, ObjectShape, ParamSig, ProtocolShape, PysType,
+    FieldSig, FunctionSig, LiteralValue, MethodKind, ObjectShape, ParamSig, ProtocolShape, PysType,
 };
 use crate::project::cache_db::sha256_hex;
 use crate::project::config::resolve_site_packages;
@@ -333,7 +333,11 @@ impl StubLoader {
                                 }
                             }
                             Stmt::FunctionDef(m) => {
-                                methods.insert(m.name.to_string(), extract_fn_sig(m, &[]));
+                                let sig = extract_fn_sig(m, &[]);
+                                if sig.method_kind == MethodKind::Property {
+                                    attrs.insert(m.name.to_string(), sig.return_type.clone());
+                                }
+                                methods.insert(m.name.to_string(), sig);
                             }
                             _ => {}
                         }
@@ -485,10 +489,23 @@ fn resolve_intra_stub_type(
 }
 
 fn extract_fn_sig(f: &ruff_python_ast::StmtFunctionDef, type_params: &[String]) -> FunctionSig {
+    let mut method_kind = MethodKind::Instance;
+    for dec in &f.decorator_list {
+        if let Expr::Name(n) = &dec.expression {
+            match n.id.as_str() {
+                "property" => method_kind = MethodKind::Property,
+                "classmethod" => method_kind = MethodKind::ClassMethod,
+                "staticmethod" => method_kind = MethodKind::StaticMethod,
+                _ => {}
+            }
+        }
+    }
     let params: Vec<ParamSig> = f
         .parameters
-        .args
+        .posonlyargs
         .iter()
+        .chain(f.parameters.args.iter())
+        .chain(f.parameters.kwonlyargs.iter())
         .map(|p| ParamSig {
             name: p.parameter.name.to_string(),
             ty: p
@@ -500,6 +517,18 @@ fn extract_fn_sig(f: &ruff_python_ast::StmtFunctionDef, type_params: &[String]) 
             has_default: p.default.is_some(),
         })
         .collect();
+    let vararg_ty = f.parameters.vararg.as_ref().map(|v| {
+        v.annotation
+            .as_deref()
+            .map(|e| quick_resolve_type(e, type_params))
+            .unwrap_or(PysType::Any)
+    });
+    let kwarg_ty = f.parameters.kwarg.as_ref().map(|k| {
+        k.annotation
+            .as_deref()
+            .map(|e| quick_resolve_type(e, type_params))
+            .unwrap_or(PysType::Any)
+    });
     let ret = f
         .returns
         .as_deref()
@@ -511,6 +540,9 @@ fn extract_fn_sig(f: &ruff_python_ast::StmtFunctionDef, type_params: &[String]) 
         return_type: ret,
         is_variadic: f.parameters.vararg.is_some(),
         has_kwargs: f.parameters.kwarg.is_some(),
+        vararg_ty,
+        kwarg_ty,
+        method_kind,
     }
 }
 

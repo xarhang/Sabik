@@ -256,4 +256,9 @@ static inline int64_t pys_math_floor(double x, PysTrapInfo* trap, uint32_t line,
 static inline int64_t pys_math_ceil(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     return pys_cast_f64_to_i64(std::ceil(x), trap, line, col);
 }
+
+static inline int64_t pys_min_i64(int64_t a, int64_t b) { return (b < a) ? b : a; }
+static inline int64_t pys_max_i64(int64_t a, int64_t b) { return (b > a) ? b : a; }
+static inline double pys_min_f64(double a, double b) { return (b < a) ? b : a; }
+static inline double pys_max_f64(double a, double b) { return (b > a) ? b : a; }
 "#;

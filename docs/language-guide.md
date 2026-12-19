@@ -124,5 +124,16 @@ def par_sum_sq(n: int) -> int:
 
 - Use `sabik explain <file>` to inspect which execution tier each function receives (`native-simd-nogil`, `native-scalar`, `python-zero-cost`, or `python-fallback`) and why.
 - Use `sabik inspect <file> --target cpp` to view the exact C++20 code generated.
+- Pure `static inline` helpers can take buffers or `interface` structs and return `interface` structs by value (including top-level native functions returning scalar `interface` structs).
+- `par_range` supports `+=` (integer and `@fast_math` float), `min`/`max` reductions, 1D `out[i]`, and 2D row-disjoint `out[i * cols + j]` writes.
 - Non-reductive shared mutations inside `par_range` are rejected at compile time with `E012`.
 - Without a C++ compiler (or with `SABIK_NO_CXX=1`), functions fall back cleanly to CPython with identical semantics.
+
+---
+
+## 7. Everyday Python Classes, Contexts & LSP
+
+- Classes support `@property` (attribute access typing), `@classmethod` (`cls`), `@staticmethod`, return-type checking on methods, and variadic `*args: T` / `**kwargs: V`.
+- Comprehensions (`list`, `dict`, `set`) and generator expressions preserve element types.
+- `with expr as x:` infers `x` from `__enter__` (plus built-in `TextIO` / `BinaryIO` for `open(...)`), and `try ... except (A, B) as e:` types `e` as `A | B`.
+- `sabik lsp` provides incremental diagnostics, hover, `codeAction` Quick Fixes (`FixPatch`), local/cross-file `definition`, and `completion` (`.` / `["..."]` / prelude).

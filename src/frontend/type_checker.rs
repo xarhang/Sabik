@@ -1,8 +1,8 @@
 use crate::diagnostics::{Diagnostic, ErrorCode, FixPatch};
 use crate::frontend::stubs::StubLoader;
 use crate::frontend::types::{
-    FieldSig, FunctionSig, LiteralValue, ObjectShape, ParamSig, ProtocolShape, PysType, TypeEnv,
-    VarBinding,
+    FieldSig, FunctionSig, LiteralValue, MethodKind, ObjectShape, ParamSig, ProtocolShape, PysType,
+    TypeEnv, VarBinding,
 };
 use crate::ir::hir::{
     CallTrust, HirCallSite, HirFunction, HirImport, HirModule, InlineShapeSpan, InterfaceSpan,
@@ -132,6 +132,9 @@ impl<'a> TypeChecker<'a> {
                                             return_type: nt,
                                             is_variadic: false,
                                             has_kwargs: false,
+                                            vararg_ty: None,
+                                            kwarg_ty: None,
+                                            method_kind: MethodKind::Instance,
                                         },
                                     );
                                     self.env.define(
@@ -363,6 +366,9 @@ impl<'a> TypeChecker<'a> {
                         return_type: PysType::Class(orig.clone()),
                         is_variadic: false,
                         has_kwargs: false,
+                        vararg_ty: None,
+                        kwarg_ty: None,
+                        method_kind: MethodKind::Instance,
                     };
                     self.env.functions.insert(bind.clone(), ctor);
                     if let Some(attrs) = st.classes.get(&orig) {
@@ -397,6 +403,9 @@ impl<'a> TypeChecker<'a> {
                                 return_type: resolved,
                                 is_variadic: false,
                                 has_kwargs: false,
+                                vararg_ty: None,
+                                kwarg_ty: None,
+                                method_kind: MethodKind::Instance,
                             },
                         );
                     }
@@ -582,15 +591,32 @@ impl<'a> TypeChecker<'a> {
                     }
                 }
                 Stmt::FunctionDef(m) => {
+                    let mut method_kind = MethodKind::Instance;
+                    for dec in &m.decorator_list {
+                        if let Expr::Name(n) = &dec.expression {
+                            match n.id.as_str() {
+                                "property" => method_kind = MethodKind::Property,
+                                "classmethod" => method_kind = MethodKind::ClassMethod,
+                                "staticmethod" => method_kind = MethodKind::StaticMethod,
+                                _ => {}
+                            }
+                        }
+                    }
                     let m_params: Vec<ParamSig> = m
                         .parameters
                         .posonlyargs
                         .iter()
                         .chain(m.parameters.args.iter())
                         .chain(m.parameters.kwonlyargs.iter())
-                        .map(|p| {
+                        .enumerate()
+                        .map(|(idx, p)| {
                             let pname = p.parameter.name.to_string();
-                            let ty = if pname == "self" && p.parameter.annotation.is_none() {
+                            let ty = if idx == 0
+                                && method_kind != MethodKind::StaticMethod
+                                && p.parameter.annotation.is_none()
+                                && (pname == "self"
+                                    || (method_kind == MethodKind::ClassMethod && pname == "cls"))
+                            {
                                 PysType::Class(cls.name.to_string())
                             } else {
                                 p.parameter
@@ -606,6 +632,18 @@ impl<'a> TypeChecker<'a> {
                             }
                         })
                         .collect();
+                    let m_vararg_ty = m.parameters.vararg.as_ref().map(|v| {
+                        v.annotation
+                            .as_deref()
+                            .map(|a| self.resolve_type_expr(a))
+                            .unwrap_or(PysType::Any)
+                    });
+                    let m_kwarg_ty = m.parameters.kwarg.as_ref().map(|k| {
+                        k.annotation
+                            .as_deref()
+                            .map(|a| self.resolve_type_expr(a))
+                            .unwrap_or(PysType::Any)
+                    });
                     let m_ret = m
                         .returns
                         .as_deref()
@@ -618,6 +656,14 @@ impl<'a> TypeChecker<'a> {
                             }
                         })
                         .unwrap_or(PysType::Unknown);
+                    if method_kind == MethodKind::Property {
+                        let prop_ty = if m_ret == PysType::Unknown {
+                            PysType::Any
+                        } else {
+                            m_ret.clone()
+                        };
+                        class_attrs.insert(m.name.to_string(), prop_ty);
+                    }
                     class_methods.insert(
                         m.name.to_string(),
                         FunctionSig {
@@ -626,6 +672,9 @@ impl<'a> TypeChecker<'a> {
                             return_type: m_ret,
                             is_variadic: m.parameters.vararg.is_some(),
                             has_kwargs: m.parameters.kwarg.is_some(),
+                            vararg_ty: m_vararg_ty,
+                            kwarg_ty: m_kwarg_ty,
+                            method_kind,
                         },
                     );
                 }
@@ -704,6 +753,9 @@ impl<'a> TypeChecker<'a> {
                             return_type: PysType::Class(name.clone()),
                             is_variadic: false,
                             has_kwargs: false,
+                            vararg_ty: None,
+                            kwarg_ty: None,
+                            method_kind: MethodKind::Instance,
                         },
                     );
                 }
@@ -805,12 +857,27 @@ impl<'a> TypeChecker<'a> {
         };
         self.active_type_params = prev_tps;
 
+        let vararg_ty = f.parameters.vararg.as_ref().map(|v| {
+            v.annotation
+                .as_deref()
+                .map(|a| self.resolve_type_expr(a))
+                .unwrap_or(PysType::Any)
+        });
+        let kwarg_ty = f.parameters.kwarg.as_ref().map(|k| {
+            k.annotation
+                .as_deref()
+                .map(|a| self.resolve_type_expr(a))
+                .unwrap_or(PysType::Any)
+        });
         let sig = FunctionSig {
             name: f.name.to_string(),
             params: params.clone(),
             return_type: return_type.clone(),
             is_variadic: f.parameters.vararg.is_some(),
             has_kwargs: f.parameters.kwarg.is_some(),
+            vararg_ty,
+            kwarg_ty,
+            method_kind: MethodKind::Instance,
         };
         self.env.functions.insert(f.name.to_string(), sig);
         self.env.define(
@@ -829,18 +896,71 @@ impl<'a> TypeChecker<'a> {
     fn check_class_methods(&mut self, cls: &ast::StmtClassDef) {
         for stmt in &cls.body {
             if let Stmt::FunctionDef(f) = stmt {
+                let mut method_kind = MethodKind::Instance;
+                for dec in &f.decorator_list {
+                    if let Expr::Name(n) = &dec.expression {
+                        match n.id.as_str() {
+                            "property" => method_kind = MethodKind::Property,
+                            "classmethod" => method_kind = MethodKind::ClassMethod,
+                            "staticmethod" => method_kind = MethodKind::StaticMethod,
+                            _ => {}
+                        }
+                    }
+                }
+                let prev_rets = std::mem::take(&mut self.current_fn_return_types);
+                let prev_exp_ret = self.current_fn_expected_ret.clone();
+                let exp_ret = f.returns.as_deref().map(|r| {
+                    let rt = self.resolve_type_expr(r);
+                    if f.is_async {
+                        PysType::Awaitable(Box::new(rt))
+                    } else {
+                        rt
+                    }
+                });
+                self.current_fn_expected_ret = if f.is_async {
+                    exp_ret.as_ref().and_then(|rt| match rt {
+                        PysType::Awaitable(inner) => Some((**inner).clone()),
+                        other if !matches!(other, PysType::Unknown | PysType::Any) => {
+                            Some(other.clone())
+                        }
+                        _ => None,
+                    })
+                } else {
+                    exp_ret
+                        .as_ref()
+                        .filter(|rt| !matches!(rt, PysType::Unknown | PysType::Any))
+                        .cloned()
+                };
+
                 self.env.push_scope();
-                self.env.define(
-                    "self",
-                    VarBinding {
-                        ty: PysType::Class(cls.name.to_string()),
-                        is_explicit_annotation: true,
-                        is_final: true,
-                    },
-                );
-                for p in &f.parameters.args {
+                if method_kind != MethodKind::StaticMethod {
+                    let self_name = if method_kind == MethodKind::ClassMethod {
+                        "cls"
+                    } else {
+                        "self"
+                    };
+                    self.env.define(
+                        self_name,
+                        VarBinding {
+                            ty: PysType::Class(cls.name.to_string()),
+                            is_explicit_annotation: true,
+                            is_final: true,
+                        },
+                    );
+                }
+                for (idx, p) in f
+                    .parameters
+                    .posonlyargs
+                    .iter()
+                    .chain(f.parameters.args.iter())
+                    .chain(f.parameters.kwonlyargs.iter())
+                    .enumerate()
+                {
                     let pname = p.parameter.name.to_string();
-                    if pname == "self" || pname == "cls" {
+                    if idx == 0
+                        && method_kind != MethodKind::StaticMethod
+                        && (pname == "self" || pname == "cls")
+                    {
                         continue;
                     }
                     let ty = p
@@ -858,10 +978,65 @@ impl<'a> TypeChecker<'a> {
                         },
                     );
                 }
+                if let Some(va) = &f.parameters.vararg {
+                    let vt = va
+                        .annotation
+                        .as_deref()
+                        .map(|a| self.resolve_type_expr(a))
+                        .unwrap_or(PysType::Any);
+                    self.env.define(
+                        va.name.to_string(),
+                        VarBinding {
+                            ty: PysType::List(Box::new(vt)),
+                            is_explicit_annotation: va.annotation.is_some(),
+                            is_final: false,
+                        },
+                    );
+                }
+                if let Some(kw) = &f.parameters.kwarg {
+                    let kt = kw
+                        .annotation
+                        .as_deref()
+                        .map(|a| self.resolve_type_expr(a))
+                        .unwrap_or(PysType::Any);
+                    self.env.define(
+                        kw.name.to_string(),
+                        VarBinding {
+                            ty: PysType::Dict(Box::new(PysType::Str), Box::new(kt)),
+                            is_explicit_annotation: kw.annotation.is_some(),
+                            is_final: false,
+                        },
+                    );
+                }
                 for body_stmt in &f.body {
                     self.check_stmt(body_stmt, false);
                 }
                 self.env.pop_scope();
+
+                if self.strict_mode {
+                    if let Some(expected_ret) = self.current_fn_expected_ret.clone() {
+                        for (rt, ret_offset) in &self.current_fn_return_types {
+                            if let Err(msg) = self.check_assignable_reason(rt, &expected_ret) {
+                                let pos = self.sm.byte_to_pos(self.source, *ret_offset);
+                                self.diags.push(Diagnostic::error(
+                                    pos.line,
+                                    pos.column,
+                                    ErrorCode::E001,
+                                    format!(
+                                        "Return type mismatch in '{}.{}': {}",
+                                        cls.name, f.name, msg
+                                    ),
+                                    Some(format!(
+                                        "Update return annotation to '{}' or return a '{}' value",
+                                        rt, expected_ret
+                                    )),
+                                ));
+                            }
+                        }
+                    }
+                }
+                self.current_fn_return_types = prev_rets;
+                self.current_fn_expected_ret = prev_exp_ret;
             }
         }
     }
@@ -927,6 +1102,9 @@ impl<'a> TypeChecker<'a> {
                 return_type: PysType::Unknown,
                 is_variadic: false,
                 has_kwargs: false,
+                vararg_ty: None,
+                kwarg_ty: None,
+                method_kind: MethodKind::Instance,
             });
         self.current_fn_expected_ret = if f.is_async {
             match &sig.return_type {
@@ -951,6 +1129,28 @@ impl<'a> TypeChecker<'a> {
                 VarBinding {
                     ty: p.ty.clone(),
                     is_explicit_annotation: true,
+                    is_final: false,
+                },
+            );
+        }
+        if let Some(va) = &f.parameters.vararg {
+            let vt = sig.vararg_ty.clone().unwrap_or(PysType::Any);
+            self.env.define(
+                va.name.to_string(),
+                VarBinding {
+                    ty: PysType::List(Box::new(vt)),
+                    is_explicit_annotation: va.annotation.is_some(),
+                    is_final: false,
+                },
+            );
+        }
+        if let Some(kw) = &f.parameters.kwarg {
+            let kt = sig.kwarg_ty.clone().unwrap_or(PysType::Any);
+            self.env.define(
+                kw.name.to_string(),
+                VarBinding {
+                    ty: PysType::Dict(Box::new(PysType::Str), Box::new(kt)),
+                    is_explicit_annotation: kw.annotation.is_some(),
                     is_final: false,
                 },
             );
@@ -1246,8 +1446,17 @@ impl<'a> TypeChecker<'a> {
             Stmt::With(w) => {
                 for item in &w.items {
                     let ctx_ty = self.infer_expr(&item.context_expr, None);
+                    let enter_ty = match &ctx_ty {
+                        PysType::Class(cname) => self
+                            .env
+                            .lookup_class_method(cname, "__enter__")
+                            .map(|m| m.return_type.clone())
+                            .filter(|rt| !matches!(rt, PysType::Unknown | PysType::Any))
+                            .unwrap_or_else(|| ctx_ty.clone()),
+                        _ => ctx_ty,
+                    };
                     if let Some(opt) = &item.optional_vars {
-                        self.bind_loop_target(opt, &ctx_ty);
+                        self.bind_loop_target(opt, &enter_ty);
                     }
                 }
                 for s in &w.body {
@@ -1262,11 +1471,20 @@ impl<'a> TypeChecker<'a> {
                     let ast::ExceptHandler::ExceptHandler(eh) = h;
                     self.env.push_scope();
                     if let Some(name) = &eh.name {
+                        let exc_ty = match eh.type_.as_deref() {
+                            Some(Expr::Tuple(tup)) => {
+                                let tys: Vec<PysType> =
+                                    tup.elts.iter().map(|e| self.resolve_type_expr(e)).collect();
+                                PysType::union(tys)
+                            }
+                            Some(single) => self.resolve_type_expr(single),
+                            None => PysType::Class("Exception".to_string()),
+                        };
                         self.env.define(
                             name.to_string(),
                             VarBinding {
-                                ty: PysType::Class("Exception".to_string()),
-                                is_explicit_annotation: false,
+                                ty: exc_ty,
+                                is_explicit_annotation: eh.type_.is_some(),
                                 is_final: false,
                             },
                         );
@@ -1822,12 +2040,7 @@ impl<'a> TypeChecker<'a> {
                 self.env.push_scope();
                 for gen in &lc.generators {
                     let it = self.infer_expr(&gen.iter, None);
-                    let elem = match it {
-                        PysType::List(t) | PysType::Set(t) => *t,
-                        PysType::I64Array => PysType::Int,
-                        PysType::F64Array => PysType::Float,
-                        _ => PysType::Any,
-                    };
+                    let elem = self.iter_elem_type(&it);
                     self.bind_loop_target(&gen.target, &elem);
                     for cond in &gen.ifs {
                         self.infer_expr(cond, None);
@@ -1837,11 +2050,40 @@ impl<'a> TypeChecker<'a> {
                 self.env.pop_scope();
                 PysType::List(Box::new(elt_ty))
             }
+            Expr::SetComp(sc) => {
+                self.env.push_scope();
+                for gen in &sc.generators {
+                    let it = self.infer_expr(&gen.iter, None);
+                    let elem = self.iter_elem_type(&it);
+                    self.bind_loop_target(&gen.target, &elem);
+                    for cond in &gen.ifs {
+                        self.infer_expr(cond, None);
+                    }
+                }
+                let elt_ty = self.infer_expr(&sc.elt, None);
+                self.env.pop_scope();
+                PysType::Set(Box::new(elt_ty))
+            }
+            Expr::Generator(ge) => {
+                self.env.push_scope();
+                for gen in &ge.generators {
+                    let it = self.infer_expr(&gen.iter, None);
+                    let elem = self.iter_elem_type(&it);
+                    self.bind_loop_target(&gen.target, &elem);
+                    for cond in &gen.ifs {
+                        self.infer_expr(cond, None);
+                    }
+                }
+                let elt_ty = self.infer_expr(&ge.elt, None);
+                self.env.pop_scope();
+                PysType::List(Box::new(elt_ty))
+            }
             Expr::DictComp(dc) => {
                 self.env.push_scope();
                 for gen in &dc.generators {
-                    self.infer_expr(&gen.iter, None);
-                    self.bind_loop_target(&gen.target, &PysType::Any);
+                    let it = self.infer_expr(&gen.iter, None);
+                    let elem = self.iter_elem_type(&it);
+                    self.bind_loop_target(&gen.target, &elem);
                     for cond in &gen.ifs {
                         self.infer_expr(cond, None);
                     }
@@ -1876,6 +2118,20 @@ impl<'a> TypeChecker<'a> {
                     ret: Box::new(rt),
                 }
             }
+            _ => PysType::Any,
+        }
+    }
+
+    fn iter_elem_type(&self, it: &PysType) -> PysType {
+        match it {
+            PysType::List(t) | PysType::Set(t) => (**t).clone(),
+            PysType::Tuple(ts) => PysType::union(ts.clone()),
+            PysType::Dict(k, _) => (**k).clone(),
+            PysType::Str => PysType::Str,
+            PysType::Bytes => PysType::Int,
+            PysType::I64Array => PysType::Int,
+            PysType::F64Array => PysType::Float,
+            PysType::Object(_) => PysType::Str,
             _ => PysType::Any,
         }
     }
@@ -1987,6 +2243,30 @@ impl<'a> TypeChecker<'a> {
                     }
                     return PysType::NoneType;
                 }
+                "open" => {
+                    let mut is_binary = false;
+                    if let Some(Expr::StringLiteral(sl)) = c.arguments.args.get(1) {
+                        is_binary = sl.value.to_str().contains('b');
+                    }
+                    for kw in &c.arguments.keywords {
+                        if kw.arg.as_ref().is_some_and(|k| k.as_str() == "mode") {
+                            if let Expr::StringLiteral(sl) = &kw.value {
+                                is_binary = sl.value.to_str().contains('b');
+                            }
+                        }
+                    }
+                    for arg in &c.arguments.args {
+                        self.infer_expr(arg, None);
+                    }
+                    for kw in &c.arguments.keywords {
+                        self.infer_expr(&kw.value, None);
+                    }
+                    return PysType::Class(if is_binary {
+                        "BinaryIO".to_string()
+                    } else {
+                        "TextIO".to_string()
+                    });
+                }
                 _ => {}
             }
 
@@ -2041,7 +2321,12 @@ impl<'a> TypeChecker<'a> {
             // User-defined function call
             if let Some(sig) = self.env.functions.get(name).cloned() {
                 let has_kw_unpack = c.arguments.keywords.iter().any(|kw| kw.arg.is_none());
-                if self.strict_mode && !sig.is_variadic && !sig.has_kwargs && !has_kw_unpack {
+                let has_pos_unpack = c
+                    .arguments
+                    .args
+                    .iter()
+                    .any(|a| matches!(a, Expr::Starred(_)));
+                if self.strict_mode {
                     let mut bound: std::collections::HashSet<&str> =
                         std::collections::HashSet::new();
                     for i in 0..c.arguments.args.len() {
@@ -2049,7 +2334,10 @@ impl<'a> TypeChecker<'a> {
                             bound.insert(p.name.as_str());
                         }
                     }
-                    if c.arguments.args.len() > sig.params.len() {
+                    if !sig.is_variadic
+                        && !has_pos_unpack
+                        && c.arguments.args.len() > sig.params.len()
+                    {
                         self.diags.push(Diagnostic::error(
                             call_pos.line,
                             call_pos.column,
@@ -2070,16 +2358,18 @@ impl<'a> TypeChecker<'a> {
                                 .sm
                                 .byte_to_pos(self.source, usize::from(kw.range().start()));
                             if !sig.params.iter().any(|p| p.name == kname) {
-                                self.diags.push(Diagnostic::error(
-                                    kw_pos.line,
-                                    kw_pos.column,
-                                    ErrorCode::E006,
-                                    format!(
-                                        "Unexpected keyword argument '{}' for function '{}'",
-                                        kname, name
-                                    ),
-                                    None,
-                                ));
+                                if !sig.has_kwargs {
+                                    self.diags.push(Diagnostic::error(
+                                        kw_pos.line,
+                                        kw_pos.column,
+                                        ErrorCode::E006,
+                                        format!(
+                                            "Unexpected keyword argument '{}' for function '{}'",
+                                            kname, name
+                                        ),
+                                        None,
+                                    ));
+                                }
                             } else if !bound.insert(kname) {
                                 self.diags.push(Diagnostic::error(
                                     kw_pos.line,
@@ -2094,18 +2384,20 @@ impl<'a> TypeChecker<'a> {
                             }
                         }
                     }
-                    for p in &sig.params {
-                        if !p.has_default && !bound.contains(p.name.as_str()) {
-                            self.diags.push(Diagnostic::error(
-                                call_pos.line,
-                                call_pos.column,
-                                ErrorCode::E006,
-                                format!(
-                                    "Missing required argument '{}' in call to '{}'",
-                                    p.name, name
-                                ),
-                                None,
-                            ));
+                    if !has_kw_unpack && !has_pos_unpack {
+                        for p in &sig.params {
+                            if !p.has_default && !bound.contains(p.name.as_str()) {
+                                self.diags.push(Diagnostic::error(
+                                    call_pos.line,
+                                    call_pos.column,
+                                    ErrorCode::E006,
+                                    format!(
+                                        "Missing required argument '{}' in call to '{}'",
+                                        p.name, name
+                                    ),
+                                    None,
+                                ));
+                            }
                         }
                     }
                 }
@@ -2116,7 +2408,7 @@ impl<'a> TypeChecker<'a> {
                 let mut tv_bindings = std::collections::HashMap::new();
                 let mut arg_types = Vec::with_capacity(c.arguments.args.len());
                 for (i, arg) in c.arguments.args.iter().enumerate() {
-                    let exp = sig.params.get(i).map(|p| &p.ty);
+                    let exp = sig.params.get(i).map(|p| &p.ty).or(sig.vararg_ty.as_ref());
                     let at = self.infer_expr(arg, exp);
                     if has_generics {
                         if let Some(exp_ty) = exp {
@@ -2126,12 +2418,17 @@ impl<'a> TypeChecker<'a> {
                     arg_types.push(at);
                 }
                 for (i, arg) in c.arguments.args.iter().enumerate() {
+                    if matches!(arg, Expr::Starred(_)) {
+                        any_untrusted_arg = true;
+                        continue;
+                    }
                     let at = &arg_types[i];
                     if matches!(at, PysType::Any | PysType::Unknown) {
                         any_untrusted_arg = true;
                     }
                     if self.strict_mode {
-                        if let Some(raw_exp) = sig.params.get(i).map(|p| &p.ty) {
+                        let raw_exp = sig.params.get(i).map(|p| &p.ty).or(sig.vararg_ty.as_ref());
+                        if let Some(raw_exp) = raw_exp {
                             let exp_ty = if has_generics {
                                 raw_exp.substitute(&tv_bindings)
                             } else {
@@ -2152,6 +2449,7 @@ impl<'a> TypeChecker<'a> {
                             .iter()
                             .find(|p| p.name == k.as_str())
                             .map(|p| &p.ty)
+                            .or(sig.kwarg_ty.as_ref())
                     });
                     let at = self.infer_expr(&kw.value, raw_exp);
                     if has_generics {
@@ -2336,6 +2634,30 @@ impl<'a> TypeChecker<'a> {
                         _ => {}
                     }
                 }
+                PysType::Class(cname) if cname == "TextIO" || cname == "BinaryIO" => {
+                    for arg in &c.arguments.args {
+                        self.infer_expr(arg, None);
+                    }
+                    for kw in &c.arguments.keywords {
+                        self.infer_expr(&kw.value, None);
+                    }
+                    let is_bin = cname == "BinaryIO";
+                    match mname {
+                        "read" | "readline" => {
+                            return if is_bin { PysType::Bytes } else { PysType::Str }
+                        }
+                        "readlines" => {
+                            return PysType::List(Box::new(if is_bin {
+                                PysType::Bytes
+                            } else {
+                                PysType::Str
+                            }))
+                        }
+                        "write" => return PysType::Int,
+                        "close" | "flush" => return PysType::NoneType,
+                        _ => {}
+                    }
+                }
                 _ => {}
             }
 
@@ -2345,16 +2667,47 @@ impl<'a> TypeChecker<'a> {
                 _ => None,
             };
             if let Some(sig) = method_sig {
-                let non_self: Vec<&ParamSig> =
-                    sig.params.iter().filter(|p| p.name != "self").collect();
+                let non_self: Vec<&ParamSig> = sig
+                    .params
+                    .iter()
+                    .enumerate()
+                    .filter(|(idx, p)| {
+                        !(sig.method_kind != MethodKind::StaticMethod
+                            && *idx == 0
+                            && (p.name == "self" || p.name == "cls"))
+                    })
+                    .map(|(_, p)| p)
+                    .collect();
                 let has_kw_unpack = c.arguments.keywords.iter().any(|kw| kw.arg.is_none());
-                if self.strict_mode && !sig.is_variadic && !sig.has_kwargs && !has_kw_unpack {
+                let has_pos_unpack = c
+                    .arguments
+                    .args
+                    .iter()
+                    .any(|a| matches!(a, Expr::Starred(_)));
+                if self.strict_mode {
                     let mut bound: std::collections::HashSet<&str> =
                         std::collections::HashSet::new();
                     for i in 0..c.arguments.args.len() {
                         if let Some(p) = non_self.get(i) {
                             bound.insert(p.name.as_str());
                         }
+                    }
+                    if !sig.is_variadic
+                        && !has_pos_unpack
+                        && c.arguments.args.len() > non_self.len()
+                    {
+                        self.diags.push(Diagnostic::error(
+                            call_pos.line,
+                            call_pos.column,
+                            ErrorCode::E006,
+                            format!(
+                                "Method '{}' expects at most {} positional argument(s), got {}",
+                                mname,
+                                non_self.len(),
+                                c.arguments.args.len()
+                            ),
+                            None,
+                        ));
                     }
                     for kw in &c.arguments.keywords {
                         if let Some(k) = &kw.arg {
@@ -2363,16 +2716,18 @@ impl<'a> TypeChecker<'a> {
                                 .sm
                                 .byte_to_pos(self.source, usize::from(kw.range().start()));
                             if !non_self.iter().any(|p| p.name == kname) {
-                                self.diags.push(Diagnostic::error(
-                                    kw_pos.line,
-                                    kw_pos.column,
-                                    ErrorCode::E006,
-                                    format!(
-                                        "Unexpected keyword argument '{}' for method '{}'",
-                                        kname, mname
-                                    ),
-                                    None,
-                                ));
+                                if !sig.has_kwargs {
+                                    self.diags.push(Diagnostic::error(
+                                        kw_pos.line,
+                                        kw_pos.column,
+                                        ErrorCode::E006,
+                                        format!(
+                                            "Unexpected keyword argument '{}' for method '{}'",
+                                            kname, mname
+                                        ),
+                                        None,
+                                    ));
+                                }
                             } else if !bound.insert(kname) {
                                 self.diags.push(Diagnostic::error(
                                     kw_pos.line,
@@ -2387,25 +2742,27 @@ impl<'a> TypeChecker<'a> {
                             }
                         }
                     }
-                    for p in &non_self {
-                        if !p.has_default && !bound.contains(p.name.as_str()) {
-                            self.diags.push(Diagnostic::error(
-                                call_pos.line,
-                                call_pos.column,
-                                ErrorCode::E006,
-                                format!(
-                                    "Missing required argument '{}' in method '{}'",
-                                    p.name, mname
-                                ),
-                                None,
-                            ));
+                    if !has_kw_unpack && !has_pos_unpack {
+                        for p in &non_self {
+                            if !p.has_default && !bound.contains(p.name.as_str()) {
+                                self.diags.push(Diagnostic::error(
+                                    call_pos.line,
+                                    call_pos.column,
+                                    ErrorCode::E006,
+                                    format!(
+                                        "Missing required argument '{}' in method '{}'",
+                                        p.name, mname
+                                    ),
+                                    None,
+                                ));
+                            }
                         }
                     }
                 }
                 for (i, arg) in c.arguments.args.iter().enumerate() {
-                    let exp = non_self.get(i).map(|p| &p.ty);
+                    let exp = non_self.get(i).map(|p| &p.ty).or(sig.vararg_ty.as_ref());
                     let at = self.infer_expr(arg, exp);
-                    if self.strict_mode {
+                    if self.strict_mode && !matches!(arg, Expr::Starred(_)) {
                         if let Some(exp_ty) = exp {
                             self.validate_assignment_value(
                                 arg,
@@ -2422,6 +2779,7 @@ impl<'a> TypeChecker<'a> {
                             .iter()
                             .find(|p| p.name == k.as_str())
                             .map(|p| &p.ty)
+                            .or(sig.kwarg_ty.as_ref())
                     });
                     let at = self.infer_expr(&kw.value, exp);
                     if self.strict_mode {

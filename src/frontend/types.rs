@@ -72,6 +72,16 @@ pub struct ParamSig {
     pub has_default: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MethodKind {
+    #[default]
+    Instance,
+    ClassMethod,
+    StaticMethod,
+    Property,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FunctionSig {
     pub name: String,
@@ -79,6 +89,12 @@ pub struct FunctionSig {
     pub return_type: PysType,
     pub is_variadic: bool,
     pub has_kwargs: bool,
+    #[serde(default)]
+    pub vararg_ty: Option<PysType>,
+    #[serde(default)]
+    pub kwarg_ty: Option<PysType>,
+    #[serde(default)]
+    pub method_kind: MethodKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -28,7 +28,7 @@ Sabik (`sabik`) is a strict static type checker and hybrid C++20 hot-loop compil
    - Function parameters require annotations (`E003`); missing annotations have `--fix` patches.
    - Reassigning a variable to an incompatible type emits `E002`.
    - `T | None` and unions narrow cleanly inside `if x is not None:`, `if x is None: return ...`, and `if isinstance(x, T):`.
-   - Supports `Literal[...]`, `type Alias = ...`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, `TypeVar`/`Generic`/PEP 695 `def f[T]`, `Protocol`, `@dataclass`, strict kwargs (`E006`), and built-in/`math` method types.
+   - Supports `Literal[...]`, `type Alias = ...`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, `TypeVar`/`Generic`/`def f[T]`, `Protocol`, `@dataclass`, `@property`/`@classmethod`/`@staticmethod`, `*args: T`/`**kwargs: V`, `with`/`except`, `SetComp`/`DictComp`, strict kwargs (`E006`), and built-in/`math` types.
    - `async def` returns `Awaitable[T]`; `await x` verifies awaitability and unwraps `T`.
    - Local `.pys` packages support relative imports (`from .m import X`) and auto-stage C++20 bridges under `sabik run main.pys`.
 5. **Typed Buffers & Boundary Parsing:**
@@ -38,8 +38,8 @@ Sabik (`sabik`) is a strict static type checker and hybrid C++20 hot-loop compil
 6. **Capabilities & Parallel Loops:**
    - `@pure` rejects transitive side effects (`fs_read`, `fs_write`, `net`, `env`, `subprocess`, `ffi_ctypes`, `dynamic_exec`) (`E011`).
    - `@allow("fs_read")` limits transitive effects to the declared capabilities (`E011`).
-   - `for i in par_range(n):` allows loop-local nested `for j in range(...):` and disjoint `out[i] = val` writes; rejects shared mutations, `out[j]`, and non-`@fast_math` float reductions (`E012`).
-   - Native C++20 loops lower `math.*` (`sqrt`, `exp`, `log`, `sin`, `cos`, `fabs`, `floor`, `ceil`, `pow`, `hypot`) with Python exception traps.
+   - `for i in par_range(n):` allows loop-local nested loops, `out[i]`, 2D `out[i * cols + j]`, `min`/`max` & `@fast_math` float `+=` reductions; rejects races & `out[j]` (`E012`).
+   - Native C++20 lowers `math.*`, `min`/`max`, and helpers/returns with scalar `interface` structs & buffers.
 
 ## CLI Commands
 - `sabik docs [--llm | --llm-full]` — print concise or complete AI-readable docs.

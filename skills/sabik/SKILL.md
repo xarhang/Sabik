@@ -79,7 +79,7 @@ No `from typing import ...` is required in `.pys`. The built-in prelude provides
   - Annotate all function parameters and return types (`E003` otherwise; auto-fixable with `--fix`).
   - Do not reassign variables to incompatible types (`E002`).
   - Narrow unions cleanly with `if x is None: return ...`, `if x is not None:`, and `if isinstance(x, T):`.
-  - Supports `Literal[...]`, PEP 695 `type Alias = ...`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, `TypeVar("T")` / `Generic` / PEP 695 `def f[T]`, structural `Protocol` matching, `@dataclass` constructors/inheritance, strict keyword arguments (`E006`), and built-in/`math` method return types.
+  - Supports `Literal[...]`, PEP 695 `type Alias = ...`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, `TypeVar("T")` / `Generic` / PEP 695 `def f[T]`, structural `Protocol` matching, `@dataclass` constructors/inheritance, `@property`/`@classmethod`/`@staticmethod`, `*args: T`/`**kwargs: V`, `with` (`__enter__`/`open`), `except Exc as e:`, `SetComp`/`DictComp`/generator typing, strict keyword arguments (`E006`), and built-in/`math` method return types.
   - `async def` functions produce `Awaitable[T]`; `await expr` unwraps `T`.
 - **Multi-file `.pys` projects:**
   - Supports relative imports (`from .models import Order`, `from ..shared import Pair`) across nested `.pys` packages.
@@ -102,8 +102,8 @@ No `from typing import ...` is required in `.pys`. The built-in prelude provides
 When a pure typed loop unexpectedly reports `python-fallback` in `sabik explain`:
 - Ensure the function is pure (no `print`, file I/O, globals, `eval`, or `ctypes`) and actually contains a `for` or `while` loop over concrete scalar types (`int`, `float`, `bool`, ASCII `str`), `range`, `par_range`, `i64_array`, `f64_array`, 64-bit C-contiguous `memoryview`/NumPy buffers, scalar `interface`, or `list[Interface]`.
 - Replace boxed `list[int]` / `list[float]` loop parameters with `i64_array([...])` / `f64_array([...])` when avoiding per-element Python boxing overhead.
-- Inside `for i in par_range(n):`, loop-local nested `for j in range(...):` loops and disjoint `out[i] = val` writes are allowed; avoid shared container mutations, `out[j]` writes (`E012`), and floating-point reductions without explicit `@fast_math`.
-- Pure numeric loops support `math.*` (`sqrt`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `fabs`, `floor`, `ceil`, `pow`, `hypot`, `pi`/`e`/`tau`) with Python domain/overflow traps.
+- Inside `for i in par_range(n):`, loop-local nested `for j in range(...):` loops, 1D `out[i]`, 2D row-disjoint `out[i * cols + j]`, `min`/`max` reductions, and `@fast_math` float `+=` reductions are supported; avoid shared container mutations and `out[j]` writes (`E012`).
+- Pure numeric loops support `math.*`, 2-arg `min`/`max`, `static inline` helpers taking buffers/structs, and scalar `interface` struct return values with Python domain/overflow traps.
 - Note on math parity: native loops use `-ffp-contract=off`, Python floor division/modulo (`-7 // 2 == -4`), banker's `round(2.5) == 2`, and trap `int64` overflow back to Python arbitrary-precision `int`.
 
 ---

@@ -7,7 +7,7 @@ use crate::source_map::SourceMap;
 use ruff_python_ast::{Expr, ModModule, Operator, Stmt};
 use ruff_text_size::Ranged;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -233,6 +233,7 @@ fn verify_par_range_in_stmts(
                     if let Some(ind) = induction {
                         locals.insert(ind.to_string());
                     }
+                    let mut inner_ranges: HashMap<String, String> = HashMap::new();
                     check_par_body(
                         &f.body,
                         induction,
@@ -240,6 +241,7 @@ fn verify_par_range_in_stmts(
                         is_fast_math,
                         &outer_floats,
                         &mut locals,
+                        &mut inner_ranges,
                         source,
                         sm,
                         diags,
@@ -261,6 +263,36 @@ fn verify_par_range_in_stmts(
     }
 }
 
+fn is_disjoint_2d_index(slice: &Expr, ind: &str, inner_ranges: &HashMap<String, String>) -> bool {
+    let Expr::BinOp(bo) = slice else {
+        return false;
+    };
+    if bo.op != Operator::Add {
+        return false;
+    }
+    let check_pair = |mul_expr: &Expr, j_expr: &Expr| -> bool {
+        let Expr::Name(jn) = j_expr else {
+            return false;
+        };
+        let Some(bound) = inner_ranges.get(jn.id.as_str()) else {
+            return false;
+        };
+        let Expr::BinOp(mbo) = mul_expr else {
+            return false;
+        };
+        if mbo.op != Operator::Mult {
+            return false;
+        }
+        matches!(
+            (mbo.left.as_ref(), mbo.right.as_ref()),
+            (Expr::Name(a), Expr::Name(b))
+                if (a.id.as_str() == ind && b.id.as_str() == bound.as_str())
+                    || (b.id.as_str() == ind && a.id.as_str() == bound.as_str())
+        )
+    };
+    check_pair(&bo.left, &bo.right) || check_pair(&bo.right, &bo.left)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn check_par_body(
     body: &[Stmt],
@@ -269,6 +301,7 @@ fn check_par_body(
     is_fast_math: bool,
     outer_floats: &BTreeSet<String>,
     locals: &mut BTreeSet<String>,
+    inner_ranges: &mut HashMap<String, String>,
     source: &str,
     sm: &SourceMap,
     diags: &mut Vec<Diagnostic>,
@@ -282,10 +315,13 @@ fn check_par_body(
                             locals.insert(n.id.to_string());
                         }
                         Expr::Subscript(s) => {
-                            // Only `out[i] = ...` where slice is exact induction var is race-free
-                            let safe_idx = match (s.slice.as_ref(), induction) {
-                                (Expr::Name(idx), Some(ind)) => idx.id.as_str() == ind,
-                                _ => false,
+                            // Allow `out[i] = ...` (1D) or `out[i * cols + j] = ...` (2D row-disjoint)
+                            let safe_idx = match induction {
+                                Some(ind) => match s.slice.as_ref() {
+                                    Expr::Name(idx) => idx.id.as_str() == ind,
+                                    other => is_disjoint_2d_index(other, ind, inner_ranges),
+                                },
+                                None => false,
                             };
                             if !safe_idx {
                                 let pos = sm.byte_to_pos(source, usize::from(s.range().start()));
@@ -294,11 +330,12 @@ fn check_par_body(
                                     pos.column,
                                     ErrorCode::E012,
                                     format!(
-                                        "Parallel safety error in '{}': indexed write inside par_range must use induction variable '{}' directly to avoid data races",
+                                        "Parallel safety error in '{}': indexed write inside par_range must use induction variable '{}' directly (or `{} * cols + j`) to avoid data races",
                                         fn_name,
+                                        induction.unwrap_or("i"),
                                         induction.unwrap_or("i")
                                     ),
-                                    Some("Write only to `arr[i]` or replace `par_range` with `range`".to_string()),
+                                    Some("Write only to `arr[i]`, `arr[i * cols + j]`, or replace `par_range` with `range`".to_string()),
                                 ));
                             }
                         }
@@ -345,8 +382,20 @@ fn check_par_body(
                 }
             }
             Stmt::For(f) => {
+                let mut added_inner: Option<String> = None;
                 if let Expr::Name(n) = f.target.as_ref() {
-                    locals.insert(n.id.to_string());
+                    let jname = n.id.to_string();
+                    locals.insert(jname.clone());
+                    if let Expr::Call(c) = f.iter.as_ref() {
+                        if matches!(c.func.as_ref(), Expr::Name(rn) if rn.id.as_str() == "range")
+                            && c.arguments.args.len() == 1
+                        {
+                            if let Expr::Name(bound_n) = &c.arguments.args[0] {
+                                inner_ranges.insert(jname.clone(), bound_n.id.to_string());
+                                added_inner = Some(jname);
+                            }
+                        }
+                    }
                 }
                 check_par_body(
                     &f.body,
@@ -355,10 +404,14 @@ fn check_par_body(
                     is_fast_math,
                     outer_floats,
                     locals,
+                    inner_ranges,
                     source,
                     sm,
                     diags,
                 );
+                if let Some(jname) = added_inner {
+                    inner_ranges.remove(&jname);
+                }
             }
             Stmt::If(if_s) => {
                 check_par_body(
@@ -368,6 +421,7 @@ fn check_par_body(
                     is_fast_math,
                     outer_floats,
                     locals,
+                    inner_ranges,
                     source,
                     sm,
                     diags,
@@ -380,6 +434,7 @@ fn check_par_body(
                         is_fast_math,
                         outer_floats,
                         locals,
+                        inner_ranges,
                         source,
                         sm,
                         diags,

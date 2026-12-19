@@ -529,7 +529,10 @@ pub fn generate_cpp_regions(
             let mut hok = true;
             for p in &chf.sig.params {
                 if let Some(nt) = pys_to_native_type(&p.ty) {
-                    if let NativeType::Struct(ref sh) = nt {
+                    if let NativeType::Struct(ref sh)
+                    | NativeType::StructVal(ref sh)
+                    | NativeType::SliceStruct(ref sh) = nt
+                    {
                         structs.insert(sh.name.clone(), sh.clone());
                     }
                     hparam_tys.push(nt.clone());
@@ -546,20 +549,32 @@ pub fn generate_cpp_regions(
             let Some(hret) = pys_to_native_type(&chf.sig.return_type) else {
                 continue;
             };
+            if let NativeType::Struct(ref sh) | NativeType::StructVal(ref sh) = hret {
+                structs.insert(sh.name.clone(), sh.clone());
+            }
             if !hok {
                 continue;
             }
+            let hret_val = match &hret {
+                NativeType::Struct(sh) => NativeType::StructVal(sh.clone()),
+                other => other.clone(),
+            };
             let mut hctx = FnCppEmitter {
                 source: original_source,
                 sm: &sm,
                 vars: HashMap::new(),
-                ret_ty: hret.clone(),
+                ret_ty: hret_val.clone(),
                 inlined_helpers: &inlined_helpers,
+                structs: &structs,
                 ok: true,
                 trap_var: "_pys_trap",
             };
             for p in &hparams {
-                hctx.vars.insert(p.name.clone(), p.ty.clone());
+                let local_ty = match &p.ty {
+                    NativeType::Struct(sh) => NativeType::StructVal(sh.clone()),
+                    other => other.clone(),
+                };
+                hctx.vars.insert(p.name.clone(), local_ty);
             }
             let mut hbody = String::new();
             for s in &cast_fn.body {
@@ -573,7 +588,7 @@ pub fn generate_cpp_regions(
                     .iter()
                     .map(|p| match &p.ty {
                         NativeType::Struct(_) => {
-                            format!("const {}* {}", c_type_name(&p.ty), cpp_ident(&p.name))
+                            format!("const {}& {}", c_type_name(&p.ty), cpp_ident(&p.name))
                         }
                         _ => format!("{} {}", c_type_name(&p.ty), cpp_ident(&p.name)),
                     })
@@ -581,16 +596,16 @@ pub fn generate_cpp_regions(
                 hc_params.push("PysTrapInfo* _pys_trap".to_string());
                 helper_cpp.push_str(&format!(
                     "\nstatic inline {} pys_helper_{}({}) {{\n{}",
-                    c_type_name(&hret),
+                    c_type_name(&hret_val),
                     hname,
                     hc_params.join(", "),
                     hbody
                 ));
-                if hret != NativeType::Void {
-                    helper_cpp.push_str(&format!("    return {}{{}};\n", c_type_name(&hret)));
+                if hret_val != NativeType::Void {
+                    helper_cpp.push_str(&format!("    return {}{{}};\n", c_type_name(&hret_val)));
                 }
                 helper_cpp.push_str("}\n");
-                inlined_helpers.insert(hname.clone(), (hparam_tys, hret));
+                inlined_helpers.insert(hname.clone(), (hparam_tys, hret_val));
             }
         }
 
@@ -601,6 +616,7 @@ pub fn generate_cpp_regions(
             vars: HashMap::new(),
             ret_ty: ret_ty.clone(),
             inlined_helpers: &inlined_helpers,
+            structs: &structs,
             ok: true,
             trap_var: "_pys_trap",
         };
@@ -665,12 +681,106 @@ pub fn generate_cpp_regions(
     regions
 }
 
+enum ParReduction {
+    AddI64(String),
+    AddF64(String),
+    MinI64(String),
+    MinF64(String),
+    MaxI64(String),
+    MaxF64(String),
+}
+
+fn detect_par_reduction(body: &[Stmt], vars: &HashMap<String, NativeType>) -> Option<ParReduction> {
+    for s in body {
+        match s {
+            Stmt::AugAssign(aa) if aa.op == Operator::Add => {
+                if let Expr::Name(n) = aa.target.as_ref() {
+                    let cname = cpp_ident(n.id.as_str());
+                    match vars.get(n.id.as_str()) {
+                        Some(NativeType::I64) => return Some(ParReduction::AddI64(cname)),
+                        Some(NativeType::F64) => return Some(ParReduction::AddF64(cname)),
+                        _ => {}
+                    }
+                }
+            }
+            Stmt::Assign(a) if a.targets.len() == 1 => {
+                if let Expr::Name(target_n) = &a.targets[0] {
+                    let tname = target_n.id.as_str();
+                    let Some(tty) = vars.get(tname) else {
+                        continue;
+                    };
+                    if let Expr::Call(c) = a.value.as_ref() {
+                        if let Expr::Name(fn_n) = c.func.as_ref() {
+                            if c.arguments.args.len() == 2
+                                && (matches!(&c.arguments.args[0], Expr::Name(n) if n.id.as_str() == tname)
+                                    || matches!(&c.arguments.args[1], Expr::Name(n) if n.id.as_str() == tname))
+                            {
+                                let cname = cpp_ident(tname);
+                                return match (fn_n.id.as_str(), tty) {
+                                    ("min", NativeType::I64) => Some(ParReduction::MinI64(cname)),
+                                    ("min", NativeType::F64) => Some(ParReduction::MinF64(cname)),
+                                    ("max", NativeType::I64) => Some(ParReduction::MaxI64(cname)),
+                                    ("max", NativeType::F64) => Some(ParReduction::MaxF64(cname)),
+                                    _ => None,
+                                };
+                            }
+                        }
+                    }
+                }
+            }
+            Stmt::If(if_s) if if_s.elif_else_clauses.is_empty() && if_s.body.len() == 1 => {
+                if let Stmt::Assign(a) = &if_s.body[0] {
+                    if a.targets.len() == 1 {
+                        if let Expr::Name(target_n) = &a.targets[0] {
+                            let tname = target_n.id.as_str();
+                            let Some(tty) = vars.get(tname) else {
+                                continue;
+                            };
+                            if let Expr::Compare(cmp) = if_s.test.as_ref() {
+                                if cmp.ops.len() == 1 && cmp.operands.len() == 2 {
+                                    let lhs_is_t = matches!(&cmp.operands[0], Expr::Name(n) if n.id.as_str() == tname);
+                                    let rhs_is_t = matches!(&cmp.operands[1], Expr::Name(n) if n.id.as_str() == tname);
+                                    let cname = cpp_ident(tname);
+                                    let is_min = (rhs_is_t
+                                        && matches!(cmp.ops[0], CmpOp::Lt | CmpOp::LtE))
+                                        || (lhs_is_t
+                                            && matches!(cmp.ops[0], CmpOp::Gt | CmpOp::GtE));
+                                    let is_max = (rhs_is_t
+                                        && matches!(cmp.ops[0], CmpOp::Gt | CmpOp::GtE))
+                                        || (lhs_is_t
+                                            && matches!(cmp.ops[0], CmpOp::Lt | CmpOp::LtE));
+                                    if is_min {
+                                        return match tty {
+                                            NativeType::I64 => Some(ParReduction::MinI64(cname)),
+                                            NativeType::F64 => Some(ParReduction::MinF64(cname)),
+                                            _ => None,
+                                        };
+                                    } else if is_max {
+                                        return match tty {
+                                            NativeType::I64 => Some(ParReduction::MaxI64(cname)),
+                                            NativeType::F64 => Some(ParReduction::MaxF64(cname)),
+                                            _ => None,
+                                        };
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 struct FnCppEmitter<'a> {
     source: &'a str,
     sm: &'a SourceMap,
     vars: HashMap<String, NativeType>,
     ret_ty: NativeType,
     inlined_helpers: &'a HashMap<String, (Vec<NativeType>, NativeType)>,
+    structs: &'a BTreeMap<String, ObjectShape>,
     ok: bool,
     trap_var: &'static str,
 }
@@ -709,7 +819,18 @@ impl<'a> FnCppEmitter<'a> {
             }
             Stmt::Return(r) => {
                 if let Some(v) = &r.value {
-                    let Some((code, _)) = self.emit_expr(v) else {
+                    let expected = match &self.ret_ty {
+                        NativeType::Struct(sh) | NativeType::StructVal(sh) => Some(sh.clone()),
+                        _ => None,
+                    };
+                    let emitted = if let Some(sh) = expected {
+                        self.emit_struct_literal(v, &sh)
+                            .map(|c| (c, NativeType::StructVal(sh)))
+                            .or_else(|| self.emit_expr(v))
+                    } else {
+                        self.emit_expr(v)
+                    };
+                    let Some((code, _)) = emitted else {
                         self.ok = false;
                         return;
                     };
@@ -922,19 +1043,7 @@ impl<'a> FnCppEmitter<'a> {
 
                 // Real multi-core `std::thread` emission for 1-arg `par_range(n)` when `n >= 16384`!
                 if is_par && call.arguments.args.len() == 1 && self.trap_var == "_pys_trap" {
-                    // Check if body has a single outer `int64_t` `+=` reduction variable
-                    let outer_red: Option<String> = f.body.iter().find_map(|s| {
-                        if let Stmt::AugAssign(aa) = s {
-                            if aa.op == Operator::Add {
-                                if let Expr::Name(n) = aa.target.as_ref() {
-                                    if self.vars.get(n.id.as_str()) == Some(&NativeType::I64) {
-                                        return Some(cpp_ident(n.id.as_str()));
-                                    }
-                                }
-                            }
-                        }
-                        None
-                    });
+                    let outer_red = detect_par_reduction(&f.body, &self.vars);
 
                     let saved_vars = self.vars.clone();
                     let mut seq_body = String::new();
@@ -981,81 +1090,175 @@ impl<'a> FnCppEmitter<'a> {
                     out.push_str(&format!(
                         "{pad}        std::vector<PysTrapInfo> _traps(_nthreads, PysTrapInfo{{0, 0, 0}});\n"
                     ));
-                    if let Some(ref red_var) = outer_red {
-                        out.push_str(&format!(
-                            "{pad}        std::vector<int64_t> _partials(_nthreads, 0);\n"
-                        ));
-                        out.push_str(&format!(
-                            "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n"
-                        ));
-                        out.push_str(&format!(
-                            "{pad}            int64_t _c0 = (_par_n * static_cast<int64_t>(_t)) / static_cast<int64_t>(_nthreads);\n"
-                        ));
-                        out.push_str(&format!(
-                            "{pad}            int64_t _c1 = (_par_n * static_cast<int64_t>(_t + 1)) / static_cast<int64_t>(_nthreads);\n"
-                        ));
-                        out.push_str(&format!(
-                            "{pad}            _workers.emplace_back([&, _t, _c0, _c1]() {{\n"
-                        ));
-                        out.push_str(&format!(
-                            "{pad}                PysTrapInfo* _local_trap = &_traps[_t];\n"
-                        ));
-                        out.push_str(&format!("{pad}                int64_t {red_var} = 0;\n"));
-                        if let Some(ref red) = safe_red {
-                            emit_range_i64_reduction_hoisted(
-                                &format!("{pad}                "),
-                                (&vname, &raw_vname),
-                                ("_c0", "_c1"),
-                                red,
-                                &par_body,
-                                out,
-                            );
-                        } else {
+                    match &outer_red {
+                        Some(ParReduction::AddI64(red_var)) => {
+                            out.push_str(&format!(
+                                "{pad}        std::vector<int64_t> _partials(_nthreads, 0);\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}            int64_t _c0 = (_par_n * static_cast<int64_t>(_t)) / static_cast<int64_t>(_nthreads);\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}            int64_t _c1 = (_par_n * static_cast<int64_t>(_t + 1)) / static_cast<int64_t>(_nthreads);\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}            _workers.emplace_back([&, _t, _c0, _c1]() {{\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}                PysTrapInfo* _local_trap = &_traps[_t];\n"
+                            ));
+                            out.push_str(&format!("{pad}                int64_t {red_var} = 0;\n"));
+                            if let Some(ref red) = safe_red {
+                                emit_range_i64_reduction_hoisted(
+                                    &format!("{pad}                "),
+                                    (&vname, &raw_vname),
+                                    ("_c0", "_c1"),
+                                    red,
+                                    &par_body,
+                                    out,
+                                );
+                            } else {
+                                out.push_str(&format!(
+                                    "{pad}                for (int64_t {vname} = _c0; {vname} < _c1; ++{vname}) {{\n{par_body}{pad}                }}\n"
+                                ));
+                            }
+                            out.push_str(&format!(
+                                "{pad}                _partials[_t] = {red_var};\n"
+                            ));
+                            out.push_str(&format!("{pad}            }});\n"));
+                            out.push_str(&format!("{pad}        }}\n"));
+                            out.push_str(&format!(
+                                "{pad}        for (auto& _w : _workers) _w.join();\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n{pad}            if (_traps[_t].status != PYS_OK) {{ *_pys_trap = _traps[_t]; {} }}\n{pad}            {red_var} = pys_add_i64({red_var}, _partials[_t], _pys_trap, {line}, {col});\n{pad}            if (_pys_trap->status != PYS_OK) {}\n{pad}        }}\n",
+                                self.trap_ret(),
+                                self.trap_ret()
+                            ));
+                        }
+                        Some(ParReduction::AddF64(red_var)) => {
+                            out.push_str(&format!(
+                                "{pad}        std::vector<double> _partials(_nthreads, 0.0);\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}            int64_t _c0 = (_par_n * static_cast<int64_t>(_t)) / static_cast<int64_t>(_nthreads);\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}            int64_t _c1 = (_par_n * static_cast<int64_t>(_t + 1)) / static_cast<int64_t>(_nthreads);\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}            _workers.emplace_back([&, _t, _c0, _c1]() {{\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}                PysTrapInfo* _local_trap = &_traps[_t];\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}                double {red_var} = 0.0;\n"
+                            ));
                             out.push_str(&format!(
                                 "{pad}                for (int64_t {vname} = _c0; {vname} < _c1; ++{vname}) {{\n{par_body}{pad}                }}\n"
                             ));
+                            out.push_str(&format!(
+                                "{pad}                _partials[_t] = {red_var};\n"
+                            ));
+                            out.push_str(&format!("{pad}            }});\n"));
+                            out.push_str(&format!("{pad}        }}\n"));
+                            out.push_str(&format!(
+                                "{pad}        for (auto& _w : _workers) _w.join();\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n{pad}            if (_traps[_t].status != PYS_OK) {{ *_pys_trap = _traps[_t]; {} }}\n{pad}            {red_var} += _partials[_t];\n{pad}        }}\n",
+                                self.trap_ret()
+                            ));
                         }
-                        out.push_str(&format!(
-                            "{pad}                _partials[_t] = {red_var};\n"
-                        ));
-                        out.push_str(&format!("{pad}            }});\n"));
-                        out.push_str(&format!("{pad}        }}\n"));
-                        out.push_str(&format!(
-                            "{pad}        for (auto& _w : _workers) _w.join();\n"
-                        ));
-                        out.push_str(&format!(
-                            "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n{pad}            if (_traps[_t].status != PYS_OK) {{ *_pys_trap = _traps[_t]; {} }}\n{pad}            {red_var} = pys_add_i64({red_var}, _partials[_t], _pys_trap, {line}, {col});\n{pad}            if (_pys_trap->status != PYS_OK) {}\n{pad}        }}\n",
-                            self.trap_ret(),
-                            self.trap_ret()
-                        ));
-                    } else {
-                        out.push_str(&format!(
-                            "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n"
-                        ));
-                        out.push_str(&format!(
-                            "{pad}            int64_t _c0 = (_par_n * static_cast<int64_t>(_t)) / static_cast<int64_t>(_nthreads);\n"
-                        ));
-                        out.push_str(&format!(
-                            "{pad}            int64_t _c1 = (_par_n * static_cast<int64_t>(_t + 1)) / static_cast<int64_t>(_nthreads);\n"
-                        ));
-                        out.push_str(&format!(
-                            "{pad}            _workers.emplace_back([&, _t, _c0, _c1]() {{\n"
-                        ));
-                        out.push_str(&format!(
-                            "{pad}                PysTrapInfo* _local_trap = &_traps[_t];\n"
-                        ));
-                        out.push_str(&format!(
-                            "{pad}                for (int64_t {vname} = _c0; {vname} < _c1; ++{vname}) {{\n{par_body}{pad}                }}\n"
-                        ));
-                        out.push_str(&format!("{pad}            }});\n"));
-                        out.push_str(&format!("{pad}        }}\n"));
-                        out.push_str(&format!(
-                            "{pad}        for (auto& _w : _workers) _w.join();\n"
-                        ));
-                        out.push_str(&format!(
-                            "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{ if (_traps[_t].status != PYS_OK) {{ *_pys_trap = _traps[_t]; {} }} }}\n",
-                            self.trap_ret()
-                        ));
+                        Some(
+                            ParReduction::MinI64(red_var)
+                            | ParReduction::MinF64(red_var)
+                            | ParReduction::MaxI64(red_var)
+                            | ParReduction::MaxF64(red_var),
+                        ) => {
+                            let (ct, merge_fn) = match outer_red.as_ref().unwrap() {
+                                ParReduction::MinI64(_) => ("int64_t", "pys_min_i64"),
+                                ParReduction::MinF64(_) => ("double", "pys_min_f64"),
+                                ParReduction::MaxI64(_) => ("int64_t", "pys_max_i64"),
+                                ParReduction::MaxF64(_) => ("double", "pys_max_f64"),
+                                _ => unreachable!(),
+                            };
+                            out.push_str(&format!(
+                                "{pad}        {ct} _init_{red_var} = {red_var};\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}        std::vector<{ct}> _partials(_nthreads, _init_{red_var});\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}            int64_t _c0 = (_par_n * static_cast<int64_t>(_t)) / static_cast<int64_t>(_nthreads);\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}            int64_t _c1 = (_par_n * static_cast<int64_t>(_t + 1)) / static_cast<int64_t>(_nthreads);\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}            _workers.emplace_back([&, _t, _c0, _c1]() {{\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}                PysTrapInfo* _local_trap = &_traps[_t];\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}                {ct} {red_var} = _init_{red_var};\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}                for (int64_t {vname} = _c0; {vname} < _c1; ++{vname}) {{\n{par_body}{pad}                }}\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}                _partials[_t] = {red_var};\n"
+                            ));
+                            out.push_str(&format!("{pad}            }});\n"));
+                            out.push_str(&format!("{pad}        }}\n"));
+                            out.push_str(&format!(
+                                "{pad}        for (auto& _w : _workers) _w.join();\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n{pad}            if (_traps[_t].status != PYS_OK) {{ *_pys_trap = _traps[_t]; {} }}\n{pad}            {red_var} = {merge_fn}({red_var}, _partials[_t]);\n{pad}        }}\n",
+                                self.trap_ret()
+                            ));
+                        }
+                        None => {
+                            out.push_str(&format!(
+                                "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}            int64_t _c0 = (_par_n * static_cast<int64_t>(_t)) / static_cast<int64_t>(_nthreads);\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}            int64_t _c1 = (_par_n * static_cast<int64_t>(_t + 1)) / static_cast<int64_t>(_nthreads);\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}            _workers.emplace_back([&, _t, _c0, _c1]() {{\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}                PysTrapInfo* _local_trap = &_traps[_t];\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}                for (int64_t {vname} = _c0; {vname} < _c1; ++{vname}) {{\n{par_body}{pad}                }}\n"
+                            ));
+                            out.push_str(&format!("{pad}            }});\n"));
+                            out.push_str(&format!("{pad}        }}\n"));
+                            out.push_str(&format!(
+                                "{pad}        for (auto& _w : _workers) _w.join();\n"
+                            ));
+                            out.push_str(&format!(
+                                "{pad}        for (size_t _t = 0; _t < _nthreads; ++_t) {{ if (_traps[_t].status != PYS_OK) {{ *_pys_trap = _traps[_t]; {} }} }}\n",
+                                self.trap_ret()
+                            ));
+                        }
                     }
                     out.push_str(&format!("{pad}    }}\n{pad}}}\n"));
                 } else if !is_par && call.arguments.args.len() <= 2 && safe_red.is_some() {
@@ -1362,17 +1565,33 @@ impl<'a> FnCppEmitter<'a> {
                 let Expr::Name(fn_n) = c.func.as_ref() else {
                     return None;
                 };
+                // Interface struct constructor call: `Point(x=a, y=b)` or `Point(a, b)`
+                if let Some(sh) = self.structs.get(fn_n.id.as_str()).cloned() {
+                    if let Some(init_code) = self.emit_struct_literal(&Expr::Call(c.clone()), &sh) {
+                        return Some((init_code, NativeType::StructVal(sh)));
+                    }
+                }
                 // Whole-call-graph `static inline` helper call!
-                if let Some((_ptys, ret_ty)) = self.inlined_helpers.get(fn_n.id.as_str()) {
+                if let Some((ptys, ret_ty)) = self.inlined_helpers.get(fn_n.id.as_str()) {
                     let mut cargs = Vec::new();
-                    for a in &c.arguments.args {
-                        let (ac, _) = self.emit_expr(a)?;
-                        cargs.push(ac);
+                    for (i, a) in c.arguments.args.iter().enumerate() {
+                        let (ac, at) = self.emit_expr(a)?;
+                        if matches!(ptys.get(i), Some(NativeType::Struct(_)))
+                            && matches!(at, NativeType::Struct(_))
+                        {
+                            cargs.push(format!("(*({ac}))"));
+                        } else {
+                            cargs.push(ac);
+                        }
                     }
                     cargs.push(tv.to_string());
+                    let call_ret = match ret_ty {
+                        NativeType::Struct(sh) => NativeType::StructVal(sh.clone()),
+                        other => other.clone(),
+                    };
                     return Some((
                         format!("pys_helper_{}({})", fn_n.id, cargs.join(", ")),
-                        ret_ty.clone(),
+                        call_ret,
                     ));
                 }
                 match fn_n.id.as_str() {
@@ -1427,6 +1646,36 @@ impl<'a> FnCppEmitter<'a> {
                             Some((format!("static_cast<int64_t>({ac})"), NativeType::I64))
                         }
                     }
+                    "min" if c.arguments.args.len() == 2 => {
+                        let (ac, at) = self.emit_expr(&c.arguments.args[0])?;
+                        let (bc, bt) = self.emit_expr(&c.arguments.args[1])?;
+                        if at == NativeType::F64 || bt == NativeType::F64 {
+                            Some((
+                                format!("pys_min_f64(static_cast<double>({ac}), static_cast<double>({bc}))"),
+                                NativeType::F64,
+                            ))
+                        } else {
+                            Some((
+                                format!("pys_min_i64(static_cast<int64_t>({ac}), static_cast<int64_t>({bc}))"),
+                                NativeType::I64,
+                            ))
+                        }
+                    }
+                    "max" if c.arguments.args.len() == 2 => {
+                        let (ac, at) = self.emit_expr(&c.arguments.args[0])?;
+                        let (bc, bt) = self.emit_expr(&c.arguments.args[1])?;
+                        if at == NativeType::F64 || bt == NativeType::F64 {
+                            Some((
+                                format!("pys_max_f64(static_cast<double>({ac}), static_cast<double>({bc}))"),
+                                NativeType::F64,
+                            ))
+                        } else {
+                            Some((
+                                format!("pys_max_i64(static_cast<int64_t>({ac}), static_cast<int64_t>({bc}))"),
+                                NativeType::I64,
+                            ))
+                        }
+                    }
                     "ord" if c.arguments.args.len() == 1 => {
                         let (ac, _) = self.emit_expr(&c.arguments.args[0])?;
                         Some((format!("static_cast<int64_t>({ac})"), NativeType::I64))
@@ -1436,6 +1685,52 @@ impl<'a> FnCppEmitter<'a> {
             }
             _ => None,
         }
+    }
+
+    fn emit_struct_literal(&mut self, expr: &Expr, shape: &ObjectShape) -> Option<String> {
+        let mut field_vals: HashMap<String, String> = HashMap::new();
+        match expr {
+            Expr::Dict(d) => {
+                for item in &d.items {
+                    let key_expr = item.key.as_ref()?;
+                    let Expr::StringLiteral(sl) = key_expr else {
+                        return None;
+                    };
+                    let (vc, _) = self.emit_expr(&item.value)?;
+                    field_vals.insert(sl.value.to_str().to_string(), vc);
+                }
+            }
+            Expr::Call(c) => {
+                let Expr::Name(n) = c.func.as_ref() else {
+                    return None;
+                };
+                if n.id.as_str() != shape.name {
+                    return None;
+                }
+                for (i, arg) in c.arguments.args.iter().enumerate() {
+                    let f = shape.fields.get(i)?;
+                    let (vc, _) = self.emit_expr(arg)?;
+                    field_vals.insert(f.name.clone(), vc);
+                }
+                for kw in &c.arguments.keywords {
+                    let k = kw.arg.as_ref()?;
+                    let (vc, _) = self.emit_expr(&kw.value)?;
+                    field_vals.insert(k.to_string(), vc);
+                }
+            }
+            _ => return None,
+        }
+        let mut ordered = Vec::with_capacity(shape.fields.len());
+        for f in &shape.fields {
+            let v = field_vals.get(&f.name)?;
+            let fnt = pys_to_native_type(&f.ty)?;
+            ordered.push(format!("static_cast<{}>({v})", c_type_name(&fnt)));
+        }
+        Some(format!(
+            "PysStruct_{}{{{}}}",
+            shape.name,
+            ordered.join(", ")
+        ))
     }
 
     #[allow(clippy::too_many_arguments)]

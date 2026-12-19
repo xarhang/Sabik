@@ -1,6 +1,8 @@
 # Sabik (`sabik`)
 
 [![CI](https://github.com/xarhang/sabik/actions/workflows/ci.yml/badge.svg)](https://github.com/xarhang/sabik/actions/workflows/ci.yml)
+[![Crates.io](https://img.shields.io/crates/v/sabik.svg)](https://crates.io/crates/sabik)
+[![PyPI](https://img.shields.io/pypi/v/sabik.svg)](https://pypi.org/project/sabik/)
 [![Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-0284c7.svg)](https://xarhang.github.io/sabik/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB.svg)](https://www.python.org/)
@@ -79,7 +81,9 @@ curl -fsSL https://raw.githubusercontent.com/xarhang/sabik/main/install.sh | sh
 irm https://raw.githubusercontent.com/xarhang/sabik/main/install.ps1 | iex
 
 # Build from source via Cargo (standalone, or add --features embedded for in-process PyO3)
-cargo install --git https://github.com/xarhang/sabik
+cargo install sabik
+# or standalone without libpython:
+cargo install sabik --no-default-features
 ```
 
 From a local clone, `./install.sh` builds `sabik` from source and installs it into `~/.local/bin/sabik` (`cargo build --release` builds with the default `embedded` PyO3 feature).

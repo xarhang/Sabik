@@ -85,7 +85,7 @@
       <section id="install" class="docs-section">
         <h2>1. Installation &amp; Editor Setup</h2>
         <p>Standalone wheels and release archives are built with <code>--no-default-features</code> (zero <code>libpython</code> dependency), so one binary works across Python 3.12–3.15. Optionally, <code>g++</code>, <code>clang++</code>, or <code>zig c++</code> enables native C++20 loop compilation (otherwise Sabik falls back cleanly to Python).</p>
-        <pre data-lang="bash" data-title="Install Sabik (PyPI / uv / One-liner / Cargo)" data-copy><code># Recommended (PyPI — once published via Trusted Publisher)
+        <pre data-lang="bash" data-title="Install Sabik (PyPI / uv / One-liner / Cargo)" data-copy><code># Recommended (PyPI)
 pip install sabik
 # or:
 uv tool install sabik
@@ -96,11 +96,11 @@ curl -fsSL https://raw.githubusercontent.com/xarhang/sabik/main/install.sh | sh
 # One-liner (Windows PowerShell)
 # irm https://raw.githubusercontent.com/xarhang/sabik/main/install.ps1 | iex
 
-# Build from source via Rust (add --features embedded for in-process PyO3)
-cargo install --git https://github.com/xarhang/sabik</code></pre>
+# Build from source via crates.io (use --no-default-features for zero libpython link)
+cargo install sabik</code></pre>
 
         <h3>VS Code / Cursor Extension (Syntax + Live LSP)</h3>
-        <p>A zero-dependency extension lives under <code>editors/vscode/</code>. No <code>npm install</code> is required—symlink it and reload your editor to get <code>.pys</code> highlighting, live error diagnostics, and execution-tier hover via <code>sabik lsp</code>:</p>
+        <p>A zero-dependency extension lives under <code>editors/vscode/</code>. No <code>npm install</code> is required—symlink it and reload your editor to get <code>.pys</code> highlighting, live error diagnostics, Quick Fix code actions, Go to Definition (local &amp; cross-file), auto-complete, and execution-tier hover via <code>sabik lsp</code>:</p>
         <pre data-lang="bash" data-title="Link local VS Code extension" data-copy><code>ln -s "$(pwd)/editors/vscode" ~/.vscode/extensions/sabik-vscode-0.1.2</code></pre>
         <p>If <code>sabik</code> is not on your shell <code>PATH</code>, set <code>"sabik.lsp.path": "/path/to/sabik"</code> in your editor settings.</p>
       </section>
@@ -192,12 +192,12 @@ def read_file(path: str) -&gt; str:
               <tr><td><code>sabik context &lt;file[:sym]&gt;</code></td><td>Minimal AST symbol context slice</td><td><code>--json</code></td></tr>
               <tr><td><code>sabik schema &lt;file&gt;</code></td><td>Generate tool JSON Schemas</td><td><code>--target mcp|openai|gemini</code></td></tr>
               <tr><td><code>sabik emit-py &lt;file|dir&gt;</code></td><td>Export standalone <code>.py</code> + <code>.pyi</code></td><td><code>--out-dir &lt;dir&gt;</code></td></tr>
-              <tr><td><code>sabik build &lt;file&gt;</code></td><td>Bundle standalone executable</td><td><code>-o &lt;out&gt;</code>, <code>--target-cpu portable|native</code></td></tr>
+              <tr><td><code>sabik build &lt;file&gt;</code></td><td>Bundle standalone multi-file executable (atomic <code>~/.sabik/runtime</code>)</td><td><code>-o &lt;out&gt;</code>, <code>--target-cpu portable|native</code></td></tr>
               <tr><td><code>sabik fmt &lt;file&gt;</code></td><td>Format <code>.pys</code> / <code>.py</code></td><td><code>--check</code></td></tr>
               <tr><td><code>sabik add &lt;pkgs...&gt;</code></td><td>Install packages into <code>.venv</code></td><td>uses <code>uv</code> or <code>pip</code></td></tr>
               <tr><td><code>sabik init [dir]</code></td><td>Scaffold <code>sabik.toml</code>, IDE, MCP, <code>AGENTS.md</code></td><td><code>--force</code></td></tr>
               <tr><td><code>sabik docs</code></td><td>Print AI-readable language spec</td><td><code>--llm</code>, <code>--llm-full</code></td></tr>
-              <tr><td><code>sabik lsp</code></td><td>Incremental stdio Language Server</td><td>—</td></tr>
+              <tr><td><code>sabik lsp</code></td><td>Incremental stdio LSP (diagnostics, hover, quick fix, definition, completion)</td><td>—</td></tr>
               <tr><td><code>sabik mcp</code></td><td>Stdio JSON-RPC 2.0 MCP Server</td><td>—</td></tr>
             </tbody>
           </table>

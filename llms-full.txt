@@ -213,3 +213,12 @@ Inside a forked child process (`pre_exec`) on Linux (`x86_64` / `aarch64`):
 4. Seccomp-BPF kills foreign arch / `x32` ABI syscalls, always denies `SYS_ptrace` and `SYS_io_uring_setup`, and denies `SYS_socket` / `SYS_socketpair` unless `--allow-net` is given.
 5. Python `sys.addaudithook` blocks `ctypes`, `_ctypes`, `cffi`, `os.system`, and `subprocess.Popen`.
 Note: Landlock/Seccomp-BPF are Linux-only; non-Linux hosts only get env scrubbing and audit hooks.
+
+---
+
+## 9. Everyday Python, LSP & Native Extensions
+
+- **Classes & Functions:** `@property`, `@classmethod`, `@staticmethod`, strict method return checking, variadic `*args: T` / `**kwargs: V`, `SetComp`/`DictComp`/generator element typing, `with` (`__enter__` + `open` `TextIO`/`BinaryIO`), and `except Exc as e:` (single & tuple).
+- **LSP (`sabik lsp`):** Percent-decoded POSIX/Windows URIs, incremental diagnostics, execution-tier hover, `codeAction` Quick Fixes from `FixPatch`, local & cross-file `definition`, and `.`/`["`/`prelude` `completion`.
+- **Standalone Bundler (`sabik build`):** Atomic `~/.sabik/runtime/sabik_lib_<sha>.<ext>` extraction (`.so`/`.dylib`/`.dll`) and recursive in-memory multi-file `.pys` package bundling via `sys.meta_path`.
+- **Native C++20:** 2-arg `min`/`max` (`NaN` first-arg parity), parallel `par_range` `min`/`max` and `@fast_math` float `+=` reductions, 2D row-disjoint `out[i * cols + j]` writes, `static inline` helpers taking buffers/`interface` structs, and by-value `interface` struct returns.

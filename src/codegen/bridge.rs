@@ -5,7 +5,7 @@ use crate::ir::hir::HirModule;
 use crate::source_map::SourceMap;
 use std::collections::BTreeSet;
 
-fn ctypes_for_native(ty: &NativeType) -> String {
+fn ctypes_for_param(ty: &NativeType) -> String {
     match ty {
         NativeType::I64 => "_pys_ct.c_int64".to_string(),
         NativeType::F64 => "_pys_ct.c_double".to_string(),
@@ -18,6 +18,13 @@ fn ctypes_for_native(ty: &NativeType) -> String {
             format!("_pys_ct.POINTER(_PysStruct_{})", sh.name)
         }
         NativeType::SliceStruct(sh) => format!("_PysSliceStruct_{}", sh.name),
+    }
+}
+
+fn ctypes_for_return(ty: &NativeType) -> String {
+    match ty {
+        NativeType::Struct(sh) | NativeType::StructVal(sh) => format!("_PysStruct_{}", sh.name),
+        other => ctypes_for_param(other),
     }
 }
 
@@ -99,10 +106,12 @@ def _pys_buf_ptr(obj, slice_cls, expected_kind, writable):
 
     let mut emitted_structs = BTreeSet::new();
     for (spec, _) in compiled_pairs {
-        for p in &spec.params {
+        let mut type_refs: Vec<&NativeType> = spec.params.iter().map(|p| &p.ty).collect();
+        type_refs.push(&spec.ret);
+        for ty in type_refs {
             if let NativeType::Struct(sh)
             | NativeType::StructVal(sh)
-            | NativeType::SliceStruct(sh) = &p.ty
+            | NativeType::SliceStruct(sh) = ty
             {
                 if emitted_structs.insert(sh.name.clone()) {
                     let fields: Vec<String> = sh
@@ -133,10 +142,10 @@ def _pys_buf_ptr(obj, slice_cls, expected_kind, writable):
         let mut argtypes: Vec<String> = spec
             .params
             .iter()
-            .map(|p| ctypes_for_native(&p.ty))
+            .map(|p| ctypes_for_param(&p.ty))
             .collect();
         argtypes.push("_pys_ct.POINTER(_PysTrapInfo)".to_string());
-        let restype = ctypes_for_native(&spec.ret);
+        let restype = ctypes_for_return(&spec.ret);
         let param_names: Vec<&str> = spec.params.iter().map(|p| p.name.as_str()).collect();
         let all_params = param_names.join(", ");
 
@@ -232,7 +241,19 @@ def _pys_buf_ptr(obj, slice_cls, expected_kind, writable):
         out.push_str(&format!(
             "        if _trap.status == 4: raise ValueError(f\"invalid value at {file_display}:{{_trap.pys_line}}:{{_trap.pys_col}}\")\n"
         ));
-        out.push_str("        return _res\n    _wrapper.__name__ = _fb.__name__\n    _wrapper.__doc__ = _fb.__doc__\n    return _wrapper\n");
+        if let NativeType::Struct(sh) | NativeType::StructVal(sh) = &spec.ret {
+            let entries: Vec<String> = sh
+                .fields
+                .iter()
+                .map(|f| format!("{:?}: _res.{}", f.name, f.name))
+                .collect();
+            out.push_str(&format!(
+                "        return {{{}}}\n    _wrapper.__name__ = _fb.__name__\n    _wrapper.__doc__ = _fb.__doc__\n    return _wrapper\n",
+                entries.join(", ")
+            ));
+        } else {
+            out.push_str("        return _res\n    _wrapper.__name__ = _fb.__name__\n    _wrapper.__doc__ = _fb.__doc__\n    return _wrapper\n");
+        }
 
         bindings.push((
             spec.py_name.clone(),

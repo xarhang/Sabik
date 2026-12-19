@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to PyStrict (`pys`) are documented in this file.
+All notable changes to Sabik (`sabik`) are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
@@ -11,9 +11,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Relative Imports & Package Staging (`hir.rs`, `stubs.rs`, `type_checker.rs`, `executor.rs`):** Added `level` support for `from .models import ...` / `from ..shared import ...` across `StubLoader`, `TypeChecker`, and `stage_local_pys_deps` (with package-aware `__init__.py` staging).
 - **Everyday Python Type System (`types.rs`, `stubs.rs`, `type_checker.rs`, `transformer.rs`):** Added PEP 695 `type Alias = ...`, `NewType`, `Enum` / `StrEnum` / `IntEnum` (with `.name`/`.value` and subtyping), strict keyword-argument validation (`E006` on unexpected/duplicate/missing kwargs), and return types for `math.*`, `dict`, `list` (with strict `.append`), `str`, and `set`.
 - **C++20 `math.*` & Nested `par_range` Writes (`abi.rs`, `cpp_gen.rs`, `analysis.rs`):** Added Python-exact `math.*` lowering (`sqrt`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `fabs`, `floor`, `ceil`, `pow`, `hypot`, `pi`/`e`/`tau`) with domain/overflow traps; enabled nested `for` loops and disjoint `out[i] = ...` writes inside `par_range` while preserving `E012` on racy writes (`out[j]`).
-- **Real-World Demo & Tests:** Added `examples/ai_order_pipeline/` and `tests/phase2_v02_upgrades.rs` (`7` tests; total **`100` tests**).
+- **Real-World Demo & Tests:** Added `examples/ai_order_pipeline/` and `tests/phase2_v02_upgrades.rs` (`7` tests).
+- **LSP Upgrades (`src/lsp/server.rs`, `editors/vscode/extension.js`):** Added `codeAction` Quick Fixes (`FixPatch`), local & cross-file `definition`, and `.`/`["`/`prelude` `completion` to both `sabik lsp` and the zero-dependency VS Code extension.
+- **Everyday Python Type System (`types.rs`, `stubs.rs`, `type_checker.rs`):** Added `@property`, `@classmethod`, `@staticmethod`, method return checking, variadic `*args: T` / `**kwargs: V` checking, `SetComp`/`DictComp`/generator element typing, `with` (`__enter__` & `open` `TextIO`/`BinaryIO`), and `except Exc as e:` (single & tuple).
+- **C++20 Codegen & Parallel Reductions (`abi.rs`, `cpp_gen.rs`, `bridge.rs`, `analysis.rs`):** Added 2-arg `min`/`max` (with `NaN` first-arg parity), parallel `par_range` `min`/`max` and `@fast_math` float `+=` reductions, 2D row-disjoint `out[i * cols + j]` writes, `static inline` helpers taking buffers/`interface` structs, and by-value `interface` struct returns.
 
 ### Fixed
+- **Standalone Bundler (`bundler.rs`):** Used platform-native shared-lib extensions (`.so`/`.dylib`/`.dll`), atomic extraction into `~/.sabik/runtime/sabik_lib_<sha>.<ext>`, and recursive in-memory multi-file `.pys` package bundling via `sys.meta_path`.
+- **LSP URI Decoding (`src/lsp/server.rs`):** Added UTF-8 percent-decoding and Windows drive-letter normalization in `uri_to_path()` / `path_to_uri()`.
 - **Native Wrapper `__name__`/`__doc__` (`bridge.rs`):** Preserved wrapped Python function's `__name__` and `__doc__` on C++20-accelerated functions.
 
 ## [0.1.2] - 2026-12-19

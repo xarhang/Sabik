@@ -28,8 +28,8 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://xarhang.github.io/sabik/"
-Documentation = "https://xarhang.github.io/sabik/docs/"
+Homepage = "https://xarhang.github.io/Sabik/"
+Documentation = "https://xarhang.github.io/Sabik/docs/"
 Repository = "https://github.com/xarhang/sabik"
 Issues = "https://github.com/xarhang/sabik/issues"
 

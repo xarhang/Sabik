@@ -1,7 +1,7 @@
 # Sabik (`sabik`)
 
 [![CI](https://github.com/xarhang/sabik/actions/workflows/ci.yml/badge.svg)](https://github.com/xarhang/sabik/actions/workflows/ci.yml)
-[![Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-0284c7.svg)](https://xarhang.github.io/sabik/)
+[![Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-0284c7.svg)](https://xarhang.github.io/Sabik/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB.svg)](https://www.python.org/)
 
@@ -145,7 +145,7 @@ Common commands:
 
 ## Documentation
 
-- **Website & Searchable Docs:** https://xarhang.github.io/sabik/
+- **Website & Searchable Docs:** https://xarhang.github.io/Sabik/
 - [docs/language-guide.md](./docs/language-guide.md) — `.pys` syntax, capabilities, and native loop guide.
 - [docs/cli-reference.md](./docs/cli-reference.md) — CLI commands and flags.
 - [docs/error-codes.md](./docs/error-codes.md) — `E001`–`E012` diagnostic reference.

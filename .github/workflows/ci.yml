@@ -45,6 +45,8 @@ jobs:
             exit 1
           fi
           ./target/release/sabik check examples/valid.pys --json
+          ./target/release/sabik check examples/valid.pys --format sarif > /dev/null
+          ./target/release/sabik audit examples/ai_order_pipeline --json > /dev/null
           ./target/release/sabik run examples/valid.pys
           ./target/release/sabik run examples/hot_loop.pys
           ./target/release/sabik run examples/multi_file_app/main.pys
@@ -74,6 +76,8 @@ jobs:
         run: |
           cargo test --lib --test phase1a_core
           cargo test --no-default-features --lib --test phase1a_core
+          cargo run --no-default-features -- check examples/valid.pys --format sarif > /dev/null
+          cargo run --no-default-features -- audit examples/ai_order_pipeline --json > /dev/null
 
   windows:
     runs-on: windows-latest
@@ -95,6 +99,9 @@ jobs:
           cargo check --all-targets
           cargo check --all-targets --no-default-features
       - name: Run core tests on Windows (default & standalone)
+        shell: bash
         run: |
           cargo test --lib --test phase1a_core
           cargo test --no-default-features --lib --test phase1a_core
+          cargo run --no-default-features -- check examples/valid.pys --format sarif > /dev/null
+          cargo run --no-default-features -- audit examples/ai_order_pipeline --json > /dev/null

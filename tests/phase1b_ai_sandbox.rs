@@ -150,7 +150,11 @@ fn mcp_server_handles_initialize_check_virtual_and_sandbox_run() {
 
     let list =
         handle_mcp_request(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 5);
+    let tools = list["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 6);
+    assert!(tools
+        .iter()
+        .any(|t| t["name"] == "sabik_check_virtual_batch"));
 
     // Moat #4: Unified RAM `[Type + Effects + Perf Tier]` check in <5ms
     let vcheck = handle_mcp_request(&json!({

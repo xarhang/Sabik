@@ -83,6 +83,25 @@ fn boundary_values_for_type(ty: &PysType) -> Vec<String> {
                 .collect();
             vec![format!("{{{}}}", fields.join(", "))]
         }
+        PysType::Literal(vals) => {
+            let mut out: Vec<String> = vals.iter().map(|v| v.python_repr()).collect();
+            if out.is_empty() {
+                out.push("None".into());
+            }
+            out
+        }
+        PysType::NewType(_, base) => boundary_values_for_type(base),
+        PysType::VarTuple(inner) => {
+            let elem = boundary_values_for_type(inner)
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| "0".into());
+            vec![
+                "()".into(),
+                format!("({elem},)"),
+                format!("({elem}, {elem})"),
+            ]
+        }
         _ => vec!["None".into()],
     }
 }
@@ -106,12 +125,32 @@ pub fn run_type_directed_fuzzer(file: &Path) -> Result<FuzzReport> {
         });
     };
     let effects = compiled.effects.unwrap_or_default();
+    let analysis = compiled.analysis.unwrap_or_default();
     let transformed = emit_runtime_python(&hir, &source, &compiled.lowered_parse_source);
+    let regions = crate::codegen::cpp_gen::generate_cpp_regions(
+        &hir,
+        &analysis,
+        &source,
+        &compiled.lowered_parse_source,
+    );
+    let compiled_pairs = crate::codegen::compiler::compile_regions_parallel(
+        &regions,
+        crate::project::config::TargetCpu::Portable,
+    );
+    let bridge =
+        crate::codegen::bridge::build_native_bridge(&file.display().to_string(), &compiled_pairs);
+    let (native_py, _) =
+        crate::codegen::bridge::merge_native_bridge_into_python(&hir, &transformed, &bridge);
+    let native_fn_names: std::collections::BTreeSet<String> = compiled_pairs
+        .iter()
+        .map(|(s, _)| s.py_name.clone())
+        .collect();
 
-    let mut script = transformed.python_source;
-    script.push_str("\nimport json as _fjson\n_fuzz_fails = []\n_fuzz_cases = 0\n");
+    let mut script = transformed.python_source.clone();
+    script.push_str("\nimport json as _fjson, math as _fmath\n_fuzz_fails = []\n_fuzz_cases = 0\n");
 
     let mut functions_fuzzed = 0usize;
+    let mut diff_checks = Vec::new();
     for hf in &hir.functions {
         if hf.name.starts_with('_') || hf.name.starts_with("test_") || hf.sig.params.is_empty() {
             continue;
@@ -146,6 +185,9 @@ pub fn run_type_directed_fuzzer(file: &Path) -> Result<FuzzReport> {
                 args_str = args_str,
                 inputs = args_str
             ));
+            if native_fn_names.contains(&hf.name) {
+                diff_checks.push((hf.name.clone(), args_str));
+            }
         }
     }
 
@@ -181,6 +223,44 @@ pub fn run_type_directed_fuzzer(file: &Path) -> Result<FuzzReport> {
                     }
                 }
             }
+        }
+    }
+
+    // Differential C++20 vs CPython parity check on native-compiled functions
+    if !diff_checks.is_empty() {
+        let mut diff_script = format!(
+            "import json as _fjson, math as _fmath\n_py_ns = {{}}\nexec({:?}, _py_ns)\n_nat_ns = {{}}\nexec({:?}, _nat_ns)\n_diff_fails = []\ndef _eq(a, b):\n    if type(a) is float and type(b) is float and _fmath.isnan(a) and _fmath.isnan(b): return True\n    return a == b\n",
+            transformed.python_source,
+            native_py
+        );
+        for (fname, args_str) in &diff_checks {
+            diff_script.push_str(&format!(
+                "try:\n    _pr = _py_ns[{fname:?}]({args_str}); _pe = None\nexcept Exception as _e:\n    _pr = None; _pe = type(_e).__name__\ntry:\n    _nr = _nat_ns[{fname:?}]({args_str}); _ne = None\nexcept Exception as _e:\n    _nr = None; _ne = type(_e).__name__\nif _pe != _ne or (_pe is None and not _eq(_pr, _nr)):\n    _diff_fails.append({{\"function\": {fname:?}, \"inputs\": {args_str:?}, \"error\": f\"Differential mismatch: py=({{_pr!r}}, {{_pe}}) vs native=({{_nr!r}}, {{_ne}})\"}})\n"
+            ));
+        }
+        diff_script.push_str("print('__PYS_DIFF__' + _fjson.dumps(_diff_fails))\n");
+        let dtmp = std::env::temp_dir().join(format!(
+            "pys_diff_fuzz_{}_{}.py",
+            std::process::id(),
+            &hir.hashes.source_sha256[..8]
+        ));
+        if std::fs::write(&dtmp, &diff_script).is_ok() {
+            if let Ok(dout) = Command::new(&python_bin).arg(&dtmp).output() {
+                for line in String::from_utf8_lossy(&dout.stdout).lines() {
+                    if let Some(payload) = line.strip_prefix("__PYS_DIFF__") {
+                        if let Ok(arr) = serde_json::from_str::<Vec<serde_json::Value>>(payload) {
+                            for item in arr {
+                                failures.push(FuzzFailure {
+                                    function: item["function"].as_str().unwrap_or("").to_string(),
+                                    inputs: item["inputs"].as_str().unwrap_or("").to_string(),
+                                    error: item["error"].as_str().unwrap_or("").to_string(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = std::fs::remove_file(&dtmp);
         }
     }
 

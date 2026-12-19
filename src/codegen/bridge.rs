@@ -149,15 +149,35 @@ def _pys_buf_ptr(obj, slice_cls, expected_kind, writable):
         let param_names: Vec<&str> = spec.params.iter().map(|p| p.name.as_str()).collect();
         let all_params = param_names.join(", ");
 
-        out.push_str(&format!(
-            "def _pys_wrap_{py}(_fb):\n    try:\n        _lib = _pys_ct.CDLL({so:?})\n    except OSError:\n        try:\n            _lib = _pys_ct.CDLL({so:?}, winmode=0)\n        except (OSError, TypeError):\n            return _fb\n    _cfn = getattr(_lib, {sym:?})\n    _cfn.argtypes = [{args}]\n    _cfn.restype = {ret}\n    def _wrapper({all_params}):\n        _trap = _PysTrapInfo(0, 0, 0)\n        _keepalive = []\n",
-            py = spec.py_name,
-            so = art.so_path.display().to_string(),
-            sym = art.c_symbol,
-            args = argtypes.join(", "),
-            ret = restype,
-            all_params = all_params,
-        ));
+        let is_scalar_only = spec
+            .params
+            .iter()
+            .all(|p| matches!(p.ty, NativeType::I64 | NativeType::F64 | NativeType::Bool))
+            && matches!(
+                spec.ret,
+                NativeType::I64 | NativeType::F64 | NativeType::Bool | NativeType::Void
+            );
+        if is_scalar_only {
+            out.push_str(&format!(
+                "def _pys_wrap_{py}(_fb):\n    try:\n        import importlib.util as _iu\n        _sp = _iu.spec_from_file_location(\"pys_ext_{sym}\", {so:?})\n        if _sp is not None and _sp.loader is not None:\n            _mod = _iu.module_from_spec(_sp)\n            _sp.loader.exec_module(_mod)\n            _fc = _mod.call\n            def _fast_w({all_params}):\n                _r = _fc({all_params})\n                if _r is NotImplemented: return _fb({all_params})\n                return _r\n            _fast_w.__name__ = _fb.__name__\n            _fast_w.__doc__ = _fb.__doc__\n            return _fast_w\n    except (ImportError, OSError, AttributeError):\n        pass\n    try:\n        _lib = _pys_ct.CDLL({so:?})\n    except OSError:\n        try:\n            _lib = _pys_ct.CDLL({so:?}, winmode=0)\n        except (OSError, TypeError):\n            return _fb\n    _cfn = getattr(_lib, {sym:?})\n    _cfn.argtypes = [{args}]\n    _cfn.restype = {ret}\n    def _wrapper({all_params}):\n        _trap = _PysTrapInfo(0, 0, 0)\n        _keepalive = []\n",
+                py = spec.py_name,
+                so = art.so_path.display().to_string(),
+                sym = art.c_symbol,
+                args = argtypes.join(", "),
+                ret = restype,
+                all_params = all_params,
+            ));
+        } else {
+            out.push_str(&format!(
+                "def _pys_wrap_{py}(_fb):\n    try:\n        _lib = _pys_ct.CDLL({so:?})\n    except OSError:\n        try:\n            _lib = _pys_ct.CDLL({so:?}, winmode=0)\n        except (OSError, TypeError):\n            return _fb\n    _cfn = getattr(_lib, {sym:?})\n    _cfn.argtypes = [{args}]\n    _cfn.restype = {ret}\n    def _wrapper({all_params}):\n        _trap = _PysTrapInfo(0, 0, 0)\n        _keepalive = []\n",
+                py = spec.py_name,
+                so = art.so_path.display().to_string(),
+                sym = art.c_symbol,
+                args = argtypes.join(", "),
+                ret = restype,
+                all_params = all_params,
+            ));
+        }
 
         let mut call_args = Vec::new();
         for p in &spec.params {

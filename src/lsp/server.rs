@@ -597,6 +597,13 @@ pub fn handle_lsp_message(msg: &Value, state: &mut LspState) -> Vec<Value> {
                     "hoverProvider": true,
                     "codeActionProvider": true,
                     "definitionProvider": true,
+                    "documentSymbolProvider": true,
+                    "signatureHelpProvider": {
+                        "triggerCharacters": ["(", ","]
+                    },
+                    "renameProvider": {
+                        "prepareProvider": true
+                    },
                     "completionProvider": {
                         "triggerCharacters": [".", "[", "\"", "'"]
                     }
@@ -671,29 +678,8 @@ pub fn handle_lsp_message(msg: &Value, state: &mut LspState) -> Vec<Value> {
         "textDocument/hover" => {
             let uri = params["textDocument"]["uri"].as_str().unwrap_or("");
             let line_0 = params["position"]["line"].as_u64().unwrap_or(0) as usize;
-            let target_line = line_0 + 1;
-            let hover_text = state
-                .cache
-                .get(uri)
-                .and_then(|cached| cached.explain.as_ref())
-                .and_then(|explain| {
-                    explain
-                        .functions
-                        .iter()
-                        .find(|f| f.line == target_line)
-                        .map(|f| {
-                            format!(
-                                "`def {}` — tier: `{:?}`, effects: `[{}]`",
-                                f.name,
-                                f.tier,
-                                f.effects.join(", ")
-                            )
-                        })
-                });
-            let result = match hover_text {
-                Some(md) => json!({ "contents": { "kind": "markdown", "value": md } }),
-                None => Value::Null,
-            };
+            let char_0 = params["position"]["character"].as_u64().unwrap_or(0) as usize;
+            let result = resolve_rich_hover(uri, line_0, char_0, state);
             vec![json!({
                 "jsonrpc": "2.0",
                 "id": id,
@@ -767,8 +753,477 @@ pub fn handle_lsp_message(msg: &Value, state: &mut LspState) -> Vec<Value> {
                 "result": result
             })]
         }
+        "textDocument/documentSymbol" => {
+            let uri = params["textDocument"]["uri"].as_str().unwrap_or("");
+            let result = resolve_document_symbols(uri, state);
+            vec![json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": result
+            })]
+        }
+        "textDocument/signatureHelp" => {
+            let uri = params["textDocument"]["uri"].as_str().unwrap_or("");
+            let line_0 = params["position"]["line"].as_u64().unwrap_or(0) as usize;
+            let char_0 = params["position"]["character"].as_u64().unwrap_or(0) as usize;
+            let result = resolve_signature_help(uri, line_0, char_0, state);
+            vec![json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": result
+            })]
+        }
+        "textDocument/prepareRename" => {
+            let uri = params["textDocument"]["uri"].as_str().unwrap_or("");
+            let line_0 = params["position"]["line"].as_u64().unwrap_or(0) as usize;
+            let char_0 = params["position"]["character"].as_u64().unwrap_or(0) as usize;
+            let result = resolve_prepare_rename(uri, line_0, char_0, state);
+            vec![json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": result
+            })]
+        }
+        "textDocument/rename" => {
+            let uri = params["textDocument"]["uri"].as_str().unwrap_or("");
+            let line_0 = params["position"]["line"].as_u64().unwrap_or(0) as usize;
+            let char_0 = params["position"]["character"].as_u64().unwrap_or(0) as usize;
+            let new_name = params["newName"].as_str().unwrap_or("");
+            let result = resolve_rename(uri, line_0, char_0, new_name, state);
+            vec![json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": result
+            })]
+        }
         _ => Vec::new(),
     }
+}
+
+fn resolve_rich_hover(uri: &str, line_0: usize, char_0: usize, state: &LspState) -> Value {
+    let target_line = line_0 + 1;
+    let Some(cached) = state.cache.get(uri) else {
+        return Value::Null;
+    };
+    if let Some(ident) = state
+        .documents
+        .get(uri)
+        .and_then(|t| ident_at_position(t, line_0, char_0))
+    {
+        if let Some(hir) = &cached.hir {
+            if let Some(hf) = hir.get_function(&ident) {
+                let params: Vec<String> = hf
+                    .sig
+                    .params
+                    .iter()
+                    .map(|p| format!("{}: {}", p.name, p.ty))
+                    .collect();
+                let mut md = format!(
+                    "```python\ndef {}({}) -> {}\n```",
+                    hf.name,
+                    params.join(", "),
+                    hf.sig.return_type
+                );
+                if let Some(ex) = cached
+                    .explain
+                    .as_ref()
+                    .and_then(|e| e.functions.iter().find(|f| f.name == ident))
+                {
+                    md.push_str(&format!(
+                        "\n\ntier: `{:?}`, effects: `[{}]`",
+                        ex.tier,
+                        ex.effects.join(", ")
+                    ));
+                }
+                if let Some(doc) = &hf.docstring {
+                    md.push_str(&format!("\n\n{doc}"));
+                }
+                return json!({ "contents": { "kind": "markdown", "value": md } });
+            }
+            if let Some(shape) = hir.interfaces.get(&ident) {
+                let fields: Vec<String> = shape
+                    .fields
+                    .iter()
+                    .map(|f| format!("    {}: {}", f.name, f.ty))
+                    .collect();
+                let md = format!(
+                    "```python\ninterface {}:\n{}\n```",
+                    shape.name,
+                    fields.join("\n")
+                );
+                return json!({ "contents": { "kind": "markdown", "value": md } });
+            }
+            if let Some(vty) = hir.top_level_vars.get(&ident) {
+                let md = format!("`{ident}: {vty}`");
+                return json!({ "contents": { "kind": "markdown", "value": md } });
+            }
+            for f in &hir.functions {
+                if let Some(p) = f.sig.params.iter().find(|p| p.name == ident) {
+                    let md = format!("`(parameter) {}: {}`", p.name, p.ty);
+                    return json!({ "contents": { "kind": "markdown", "value": md } });
+                }
+            }
+        }
+        if let Some(emems) = cached.enum_members.get(&ident) {
+            let md = format!("```python\nclass {ident}(Enum): {}\n```", emems.join(", "));
+            return json!({ "contents": { "kind": "markdown", "value": md } });
+        }
+        if let Some(cmems) = cached.class_members.get(&ident) {
+            let names: Vec<&str> = cmems.iter().map(|(n, _)| n.as_str()).collect();
+            let md = format!("```python\nclass {ident}: {}\n```", names.join(", "));
+            return json!({ "contents": { "kind": "markdown", "value": md } });
+        }
+    }
+    // Fallback to function-header tier hover by line
+    if let Some(md) = cached.explain.as_ref().and_then(|explain| {
+        explain
+            .functions
+            .iter()
+            .find(|f| f.line == target_line)
+            .map(|f| {
+                format!(
+                    "`def {}` — tier: `{:?}`, effects: `[{}]`",
+                    f.name,
+                    f.tier,
+                    f.effects.join(", ")
+                )
+            })
+    }) {
+        return json!({ "contents": { "kind": "markdown", "value": md } });
+    }
+    Value::Null
+}
+
+fn resolve_document_symbols(uri: &str, state: &LspState) -> Value {
+    let Some(cached) = state.cache.get(uri) else {
+        return json!([]);
+    };
+    let mut syms = Vec::new();
+    let mk_range = |l0: usize, c0: usize, l1: usize, c1: usize| {
+        json!({
+            "start": { "line": l0, "character": c0 },
+            "end": { "line": l1, "character": c1 }
+        })
+    };
+    if let Some(hir) = &cached.hir {
+        for iface in &hir.interface_spans {
+            let l0 = iface.start_line.saturating_sub(1);
+            let l1 = iface.end_line.saturating_sub(1);
+            syms.push(json!({
+                "name": iface.name,
+                "kind": 11, // Interface
+                "range": mk_range(l0, 0, l1, 0),
+                "selectionRange": mk_range(l0, 0, l0, iface.name.len())
+            }));
+        }
+        for hf in &hir.functions {
+            let l0 = hf.start_line.saturating_sub(1);
+            let l1 = hf.end_line.saturating_sub(1);
+            syms.push(json!({
+                "name": hf.name,
+                "kind": 12, // Function
+                "detail": format!("-> {}", hf.sig.return_type),
+                "range": mk_range(l0, 0, l1, 0),
+                "selectionRange": mk_range(l0, 0, l0, hf.name.len())
+            }));
+        }
+    }
+    for (name, &(line_1, col_1)) in &cached.symbol_defs {
+        if syms
+            .iter()
+            .any(|s| s["name"].as_str() == Some(name.as_str()))
+        {
+            continue;
+        }
+        let kind = if cached.enum_members.contains_key(name) {
+            10 // Enum
+        } else if cached.class_members.contains_key(name) {
+            5 // Class
+        } else {
+            13 // Variable
+        };
+        let l0 = line_1.saturating_sub(1);
+        let c0 = col_1.saturating_sub(1);
+        let children: Vec<Value> = cached
+            .class_members
+            .get(name)
+            .map(|ms| {
+                ms.iter()
+                    .map(|(m, mkind)| {
+                        json!({
+                            "name": m,
+                            "kind": if *mkind == 2 { 6 } else if *mkind == 10 { 7 } else { 8 },
+                            "range": mk_range(l0, 0, l0, m.len()),
+                            "selectionRange": mk_range(l0, 0, l0, m.len())
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        syms.push(json!({
+            "name": name,
+            "kind": kind,
+            "range": mk_range(l0, c0, l0, c0 + name.len()),
+            "selectionRange": mk_range(l0, c0, l0, c0 + name.len()),
+            "children": children
+        }));
+    }
+    json!(syms)
+}
+
+fn resolve_signature_help(uri: &str, line_0: usize, char_0: usize, state: &LspState) -> Value {
+    let Some(text) = state.documents.get(uri) else {
+        return Value::Null;
+    };
+    let Some(line) = text.lines().nth(line_0) else {
+        return Value::Null;
+    };
+    let prefix: Vec<char> = line.chars().take(char_0).collect();
+    let mut depth = 0i32;
+    let mut open_pos = None;
+    let mut commas = 0usize;
+    for (i, &ch) in prefix.iter().enumerate().rev() {
+        match ch {
+            ')' => depth += 1,
+            '(' => {
+                if depth == 0 {
+                    open_pos = Some(i);
+                    break;
+                }
+                depth -= 1;
+            }
+            ',' if depth == 0 => commas += 1,
+            _ => {}
+        }
+    }
+    let Some(op) = open_pos else {
+        return Value::Null;
+    };
+    let before: String = prefix[..op].iter().collect();
+    let callee: String = before
+        .trim_end()
+        .chars()
+        .rev()
+        .take_while(|c| is_ident_char(*c))
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
+    if callee.is_empty() {
+        return Value::Null;
+    }
+    let Some(hir) = state.cache.get(uri).and_then(|c| c.hir.as_ref()) else {
+        return Value::Null;
+    };
+    let Some(hf) = hir.get_function(&callee) else {
+        return Value::Null;
+    };
+    let param_labels: Vec<String> = hf
+        .sig
+        .params
+        .iter()
+        .map(|p| format!("{}: {}", p.name, p.ty))
+        .collect();
+    let label = format!(
+        "{}({}) -> {}",
+        hf.name,
+        param_labels.join(", "),
+        hf.sig.return_type
+    );
+    let parameters: Vec<Value> = param_labels
+        .iter()
+        .map(|pl| json!({ "label": pl }))
+        .collect();
+    json!({
+        "signatures": [
+            {
+                "label": label,
+                "parameters": parameters
+            }
+        ],
+        "activeSignature": 0,
+        "activeParameter": commas.min(param_labels.len().saturating_sub(1))
+    })
+}
+
+fn is_keyword_or_builtin(name: &str) -> bool {
+    matches!(
+        name,
+        "def"
+            | "class"
+            | "interface"
+            | "return"
+            | "if"
+            | "elif"
+            | "else"
+            | "for"
+            | "while"
+            | "in"
+            | "not"
+            | "and"
+            | "or"
+            | "is"
+            | "None"
+            | "True"
+            | "False"
+            | "import"
+            | "from"
+            | "as"
+            | "with"
+            | "try"
+            | "except"
+            | "finally"
+            | "raise"
+            | "match"
+            | "case"
+            | "pass"
+            | "break"
+            | "continue"
+            | "int"
+            | "float"
+            | "str"
+            | "bool"
+            | "bytes"
+            | "list"
+            | "dict"
+            | "set"
+            | "tuple"
+            | "len"
+            | "range"
+            | "par_range"
+            | "print"
+    )
+}
+
+fn find_ident_ranges_in_text(text: &str, ident: &str) -> Vec<(usize, usize, usize)> {
+    let mut edits = Vec::new();
+    let target: Vec<char> = ident.chars().collect();
+    for (line_0, line) in text.lines().enumerate() {
+        let chars: Vec<char> = line.chars().collect();
+        let mut i = 0;
+        let mut in_str: Option<char> = None;
+        while i < chars.len() {
+            let ch = chars[i];
+            if let Some(q) = in_str {
+                if ch == '\\' {
+                    i += 2;
+                    continue;
+                }
+                if ch == q {
+                    in_str = None;
+                }
+                i += 1;
+                continue;
+            }
+            if ch == '#' {
+                break;
+            }
+            if ch == '"' || ch == '\'' {
+                in_str = Some(ch);
+                i += 1;
+                continue;
+            }
+            if is_ident_char(ch) {
+                let start = i;
+                while i < chars.len() && is_ident_char(chars[i]) {
+                    i += 1;
+                }
+                if chars[start..i] == target[..] {
+                    edits.push((line_0, start, i));
+                }
+            } else {
+                i += 1;
+            }
+        }
+    }
+    edits
+}
+
+fn resolve_prepare_rename(uri: &str, line_0: usize, char_0: usize, state: &LspState) -> Value {
+    let Some(text) = state.documents.get(uri) else {
+        return Value::Null;
+    };
+    let Some(ident) = ident_at_position(text, line_0, char_0) else {
+        return Value::Null;
+    };
+    if is_keyword_or_builtin(&ident) {
+        return Value::Null;
+    }
+    if let Some((l, s, e)) = find_ident_ranges_in_text(text, &ident)
+        .into_iter()
+        .find(|(l, s, e)| *l == line_0 && char_0 >= *s && char_0 <= *e)
+    {
+        return json!({
+            "range": {
+                "start": { "line": l, "character": s },
+                "end": { "line": l, "character": e }
+            },
+            "placeholder": ident
+        });
+    }
+    Value::Null
+}
+
+fn resolve_rename(
+    uri: &str,
+    line_0: usize,
+    char_0: usize,
+    new_name: &str,
+    state: &LspState,
+) -> Value {
+    if new_name.is_empty() || !new_name.chars().all(is_ident_char) {
+        return Value::Null;
+    }
+    let Some(text) = state.documents.get(uri) else {
+        return Value::Null;
+    };
+    let Some(ident) = ident_at_position(text, line_0, char_0) else {
+        return Value::Null;
+    };
+    if is_keyword_or_builtin(&ident) {
+        return Value::Null;
+    }
+    let mut changes: serde_json::Map<String, Value> = serde_json::Map::new();
+    let doc_edits: Vec<Value> = find_ident_ranges_in_text(text, &ident)
+        .into_iter()
+        .map(|(l, s, e)| {
+            json!({
+                "range": {
+                    "start": { "line": l, "character": s },
+                    "end": { "line": l, "character": e }
+                },
+                "newText": new_name
+            })
+        })
+        .collect();
+    if !doc_edits.is_empty() {
+        changes.insert(uri.to_string(), json!(doc_edits));
+    }
+    // Also rename in open dependent documents importing this module
+    if let Some(stem) = state.cache.get(uri).map(|c| c.module_stem.clone()) {
+        for (other_uri, other_doc) in &state.cache {
+            if other_uri != uri && !stem.is_empty() && other_doc.imported_modules.contains(&stem) {
+                if let Some(other_text) = state.documents.get(other_uri) {
+                    let oedits: Vec<Value> = find_ident_ranges_in_text(other_text, &ident)
+                        .into_iter()
+                        .map(|(l, s, e)| {
+                            json!({
+                                "range": {
+                                    "start": { "line": l, "character": s },
+                                    "end": { "line": l, "character": e }
+                                },
+                                "newText": new_name
+                            })
+                        })
+                        .collect();
+                    if !oedits.is_empty() {
+                        changes.insert(other_uri.clone(), json!(oedits));
+                    }
+                }
+            }
+        }
+    }
+    json!({ "changes": changes })
 }
 
 fn compile_and_cache(uri: &str, text: &str) -> CachedDocument {

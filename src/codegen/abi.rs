@@ -261,4 +261,20 @@ static inline int64_t pys_min_i64(int64_t a, int64_t b) { return (b < a) ? b : a
 static inline int64_t pys_max_i64(int64_t a, int64_t b) { return (b > a) ? b : a; }
 static inline double pys_min_f64(double a, double b) { return (b < a) ? b : a; }
 static inline double pys_max_f64(double a, double b) { return (b > a) ? b : a; }
+
+static inline double pys_math_asin(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (x < -1.0 || x > 1.0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0.0; }
+    return std::asin(x);
+}
+
+static inline double pys_math_acos(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+    if (x < -1.0 || x > 1.0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0.0; }
+    return std::acos(x);
+}
+
+static inline double pys_math_atan(double x) { return std::atan(x); }
+static inline double pys_math_atan2(double y, double x) { return std::atan2(y, x); }
+static inline bool pys_math_isnan(double x) { return std::isnan(x); }
+static inline bool pys_math_isinf(double x) { return std::isinf(x); }
+static inline bool pys_math_isfinite(double x) { return std::isfinite(x); }
 "#;

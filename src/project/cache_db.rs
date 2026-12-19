@@ -1,3 +1,4 @@
+use crate::diagnostics::Diagnostic;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -40,12 +41,14 @@ pub fn compute_transitive_key(
     sha256_hex(buf.as_bytes())
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModuleCacheRecord {
     pub source_sha256: String,
     pub sig_sha256: String,
     pub body_sha256: String,
     pub transitive_key: String,
+    #[serde(default)]
+    pub diagnostics: Vec<Diagnostic>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -81,8 +84,13 @@ impl IncrementalCache {
         let root = Self::cache_root();
         std::fs::create_dir_all(&root)?;
         let path = root.join("sig_index.json");
+        let tmp = root.join(format!("sig_index.{}.tmp", std::process::id()));
         let json = serde_json::to_string_pretty(self)?;
-        std::fs::write(path, json)?;
+        std::fs::write(&tmp, json)?;
+        if let Err(err) = std::fs::rename(&tmp, &path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(err.into());
+        }
         Ok(())
     }
 

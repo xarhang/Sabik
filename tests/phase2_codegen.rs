@@ -85,8 +85,11 @@ assert min_div == 9223372036854775808
     assert!(out.stdout.contains("MIN_DIV: 9223372036854775808"));
 }
 
+static CXX_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn per_region_cache_hits_when_caller_changes_and_portable_builds_cleanly() {
+    let _guard = CXX_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if detect_cxx().is_none() {
         return;
     }
@@ -123,6 +126,7 @@ fn per_region_cache_hits_when_caller_changes_and_portable_builds_cleanly() {
 
 #[test]
 fn graceful_tier3_fallback_works_when_no_cxx_compiler_available() {
+    let _guard = CXX_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let prev = std::env::var("PYS_NO_CXX").ok();
     std::env::set_var("PYS_NO_CXX", "1");
     assert!(detect_cxx().is_none());

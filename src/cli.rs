@@ -6,10 +6,11 @@ use crate::backend_py::emitter_py::emit_distributable_py_and_pyi;
 use crate::backend_py::formatter::format_pys_source;
 use crate::codegen::bundler::build_standalone;
 use crate::codegen::cpp_gen::generate_cpp_regions;
-use crate::diagnostics::{apply_fix_patches, CheckReport, Severity};
+use crate::diagnostics::{apply_fix_patches, format_sarif, CheckReport, FixPatch, Severity};
 use crate::frontend::compile_source;
 use crate::ir::explain::{build_explain_report, format_explain_human, format_explain_json};
 use crate::lsp::server::run_lsp_stdio_server;
+use crate::project::cache_db::{sha256_hex, IncrementalCache, ModuleCacheRecord};
 use crate::project::config::TargetCpu;
 use crate::project::scaffold::init_project;
 use crate::runtime::embedded_py::execute_embedded;
@@ -42,6 +43,9 @@ pub enum Commands {
         /// Output machine-readable JSON diagnostics
         #[arg(long)]
         json: bool,
+        /// Output format (`human`, `json`, or `sarif`)
+        #[arg(long, default_value = "human")]
+        format: String,
         /// Apply deterministic `FixPatch` edits in-place
         #[arg(long)]
         fix: bool,
@@ -168,8 +172,27 @@ pub enum Commands {
         #[arg(long = "target-cpu", default_value = "portable")]
         target_cpu: String,
     },
-    /// Start built-in incremental stdio Language Server Protocol (`pys lsp`)
+    /// Start built-in incremental stdio Language Server Protocol (`sabik lsp`)
     Lsp,
+    /// Audit static capability effects (`fs_read`, `fs_write`, `net`, `env`, `subprocess`, `ffi_ctypes`, `dynamic_exec`)
+    Audit {
+        /// File or directory to audit
+        target: PathBuf,
+        /// Output machine-readable JSON report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Suggest or apply inferred type annotations to migrate `.py` files toward strict `.pys`
+    Migrate {
+        /// File or directory to analyze
+        target: PathBuf,
+        /// Apply inferred `FixPatch` annotations in-place
+        #[arg(long)]
+        write: bool,
+        /// Output structured JSON migration plan
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 pub fn run_cli() -> ExitCode {
@@ -178,11 +201,13 @@ pub fn run_cli() -> ExitCode {
         Commands::Check {
             file,
             json,
+            format,
             fix,
             stdin,
             as_path,
             strict,
         } => {
+            let eff_format = if json { "json" } else { format.as_str() };
             let (virtual_path, source) = if stdin {
                 let mut buf = String::new();
                 if let Err(e) = std::io::stdin().read_to_string(&mut buf) {
@@ -202,29 +227,82 @@ pub fn run_cli() -> ExitCode {
                     let mut files = Vec::new();
                     collect_project_sources(&path, strict, &mut files);
                     files.sort();
-                    let mut reports = Vec::new();
+                    let mut cache = if !fix {
+                        IncrementalCache::load_default()
+                    } else {
+                        IncrementalCache::default()
+                    };
+                    let mut reports_and_src: Vec<(CheckReport, String, Option<ModuleCacheRecord>)> =
+                        std::thread::scope(|s| {
+                            let handles: Vec<_> = files
+                                .iter()
+                                .map(|fp| {
+                                    let prev_rec = if !fix {
+                                        cache.modules.get(&fp.display().to_string()).cloned()
+                                    } else {
+                                        None
+                                    };
+                                    s.spawn(move || {
+                                        let src = std::fs::read_to_string(fp).unwrap_or_default();
+                                        let src_hash = sha256_hex(src.as_bytes());
+                                        if let Some(ref prev) = prev_rec {
+                                            if !fix && prev.source_sha256 == src_hash {
+                                                return (
+                                                    CheckReport::new(
+                                                        fp.display().to_string(),
+                                                        prev.diagnostics.clone(),
+                                                    ),
+                                                    src,
+                                                    None,
+                                                );
+                                            }
+                                        }
+                                        let mut compiled = compile_source(fp, &src, strict);
+                                        let mut active_src = src;
+                                        if fix {
+                                            let (patched, count) = apply_fix_patches(
+                                                &active_src,
+                                                &compiled.diagnostics,
+                                            );
+                                            if count > 0 && std::fs::write(fp, &patched).is_ok() {
+                                                active_src = patched;
+                                                compiled = compile_source(fp, &active_src, strict);
+                                            }
+                                        }
+                                        let rec =
+                                            compiled.hir.as_ref().map(|h| ModuleCacheRecord {
+                                                source_sha256: h.hashes.source_sha256.clone(),
+                                                sig_sha256: h.hashes.sig_sha256.clone(),
+                                                body_sha256: h.hashes.body_sha256.clone(),
+                                                transitive_key: h.hashes.transitive_key.clone(),
+                                                diagnostics: compiled.diagnostics.clone(),
+                                            });
+                                        let rep = CheckReport::new(
+                                            fp.display().to_string(),
+                                            compiled.diagnostics,
+                                        );
+                                        (rep, active_src, rec)
+                                    })
+                                })
+                                .collect();
+                            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+                        });
+                    reports_and_src.sort_by(|a, b| a.0.file.cmp(&b.0.file));
+
+                    let mut cache_dirty = false;
+                    let mut reports = Vec::with_capacity(reports_and_src.len());
                     let mut total_errors = 0usize;
-                    for fp in &files {
-                        let Ok(src) = std::fs::read_to_string(fp) else {
-                            continue;
-                        };
-                        let mut compiled = compile_source(fp, &src, strict);
-                        let mut active_src = src;
-                        if fix {
-                            let (patched, count) =
-                                apply_fix_patches(&active_src, &compiled.diagnostics);
-                            if count > 0 && std::fs::write(fp, &patched).is_ok() {
-                                active_src = patched;
-                                compiled = compile_source(fp, &active_src, strict);
-                            }
+                    for (rep, active_src, maybe_rec) in reports_and_src {
+                        if let Some(rec) = maybe_rec {
+                            cache.modules.insert(rep.file.clone(), rec);
+                            cache_dirty = true;
                         }
-                        let rep = CheckReport::new(fp.display().to_string(), compiled.diagnostics);
                         total_errors += rep
                             .diagnostics
                             .iter()
                             .filter(|d| d.severity == Severity::Error)
                             .count();
-                        if !json {
+                        if eff_format == "human" {
                             print!("{}", rep.format_human(Some(&active_src)));
                             if !rep.has_errors() {
                                 println!();
@@ -232,7 +310,12 @@ pub fn run_cli() -> ExitCode {
                         }
                         reports.push(rep);
                     }
-                    if json {
+                    if !fix && cache_dirty {
+                        let _ = cache.save_default();
+                    }
+                    if eff_format == "sarif" {
+                        println!("{}", format_sarif(&reports));
+                    } else if eff_format == "json" {
                         let status = if total_errors > 0 { "error" } else { "ok" };
                         let payload = serde_json::json!({
                             "status": status,
@@ -277,7 +360,9 @@ pub fn run_cli() -> ExitCode {
             }
 
             let report = CheckReport::new(virtual_path.display().to_string(), compiled.diagnostics);
-            if json {
+            if eff_format == "sarif" {
+                println!("{}", format_sarif(std::slice::from_ref(&report)));
+            } else if eff_format == "json" {
                 println!("{}", report.format_json());
             } else {
                 print!("{}", report.format_human(Some(&active_source)));
@@ -765,7 +850,154 @@ pub fn run_cli() -> ExitCode {
                 ExitCode::from(2)
             }
         },
+
+        Commands::Audit { target, json } => run_audit_cmd(&target, json),
+
+        Commands::Migrate {
+            target,
+            write,
+            json,
+        } => run_migrate_cmd(&target, write, json),
     }
+}
+
+fn run_audit_cmd(target: &Path, json: bool) -> ExitCode {
+    let mut files = Vec::new();
+    if target.is_dir() {
+        collect_project_sources(target, true, &mut files);
+        files.sort();
+    } else if target.is_file() {
+        files.push(target.to_path_buf());
+    } else {
+        eprintln!("error: target '{}' not found", target.display());
+        return ExitCode::from(2);
+    }
+
+    let mut findings = Vec::new();
+    for fp in &files {
+        let Ok(src) = std::fs::read_to_string(fp) else {
+            continue;
+        };
+        let compiled = compile_source(fp, &src, false);
+        if let Some(effects) = compiled.effects {
+            for (fname, fe) in &effects.functions {
+                for eff in &fe.transitive {
+                    if *eff != crate::ir::effects::EffectKind::Pure {
+                        let cause = fe
+                            .origins
+                            .get(eff)
+                            .cloned()
+                            .unwrap_or_else(|| "direct".to_string());
+                        findings.push(serde_json::json!({
+                            "file": fp.display().to_string(),
+                            "function": fname,
+                            "capability": eff.as_str(),
+                            "origin": cause
+                        }));
+                    }
+                }
+            }
+        }
+    }
+
+    if json {
+        let out = serde_json::json!({
+            "target": target.display().to_string(),
+            "files_scanned": files.len(),
+            "findings_count": findings.len(),
+            "findings": findings
+        });
+        println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+    } else {
+        println!(
+            "Sabik Audit — scanned {} file(s), found {} capability edge(s):",
+            files.len(),
+            findings.len()
+        );
+        for f in &findings {
+            println!(
+                "  [{}] {}:{} via {}",
+                f["capability"].as_str().unwrap_or(""),
+                f["file"].as_str().unwrap_or(""),
+                f["function"].as_str().unwrap_or(""),
+                f["origin"].as_str().unwrap_or("")
+            );
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn run_migrate_cmd(target: &Path, write: bool, json: bool) -> ExitCode {
+    let mut files = Vec::new();
+    if target.is_dir() {
+        collect_project_sources(target, true, &mut files);
+        files.sort();
+    } else if target.is_file() {
+        files.push(target.to_path_buf());
+    } else {
+        eprintln!("error: target '{}' not found", target.display());
+        return ExitCode::from(2);
+    }
+
+    let mut summary = Vec::new();
+    for fp in &files {
+        let Ok(src) = std::fs::read_to_string(fp) else {
+            continue;
+        };
+        let compiled = compile_source(fp, &src, true);
+        let mut patches: Vec<FixPatch> = Vec::new();
+        let mut diags_with_fix = Vec::new();
+        for d in &compiled.diagnostics {
+            if let Some(p) = &d.fix_patch {
+                patches.push(p.clone());
+                diags_with_fix.push(d.clone());
+            }
+        }
+        let applied_count = if write && !diags_with_fix.is_empty() {
+            let (patched, count) = apply_fix_patches(&src, &diags_with_fix);
+            if count > 0 {
+                let _ = std::fs::write(fp, patched);
+            }
+            count
+        } else {
+            0
+        };
+        summary.push(serde_json::json!({
+            "file": fp.display().to_string(),
+            "patches_suggested": patches.len(),
+            "patches_applied": applied_count,
+            "patches": patches
+        }));
+    }
+
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "target": target.display().to_string(),
+                "write": write,
+                "files": summary
+            }))
+            .unwrap_or_default()
+        );
+    } else {
+        for item in &summary {
+            println!(
+                "{}: {} patch(es) suggested{}",
+                item["file"].as_str().unwrap_or(""),
+                item["patches_suggested"].as_u64().unwrap_or(0),
+                if write {
+                    format!(
+                        ", {} applied",
+                        item["patches_applied"].as_u64().unwrap_or(0)
+                    )
+                } else {
+                    " (pass --write to apply)".to_string()
+                }
+            );
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 fn should_skip_dir(name: &str) -> bool {

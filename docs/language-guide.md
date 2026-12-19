@@ -51,7 +51,10 @@ In `.pys` files, common typing names are available automatically without `from t
 Strict checking rules:
 - All function parameters and return types must be annotated (or explicitly `Any`). Missing annotations emit `E003` with a deterministic `FixPatch`.
 - Reassigning a variable to an incompatible type emits `E002`.
-- Union narrowing is tracked for `if x is not None:` / `if x is None:` and `isinstance(x, T)` branches.
+- `Final[T]` variables reject reassignment (`E002`); non-optional typed functions enforce definite-return paths across branches and exhaustive `match` statements.
+- Flow-sensitive union narrowing covers `if x is not None:` / `if x is None:`, `isinstance(x, T)`, `not`, `and`/`or` compound guards, `assert` statements, and `match`/`case` patterns (including `Enum`/`Literal` exhaustiveness checking).
+- `tuple[T, ...]` variadic homogeneous tuples, strict `Callable[[A, B], R]` signature checks, and dict/list/tuple/starred unpacking checks are enforced statically.
+- Bundled stubs cover 15 common stdlib modules (`json`, `math`, `os`, `os.path`, `pathlib`, `re`, `time`, `datetime`, `hashlib`, `sys`, `collections`, `itertools`, `functools`, `asyncio`, `random`) without requiring external typeshed.
 - `Literal[...]` restricts values to specific constants statically, validates at runtime (`E009`), and emits JSON Schema `"enum"` lists.
 - PEP 695 `type Alias = ...`, `NewType("Id", int)` (distinct subtype assignable to base), and `Enum` / `StrEnum` / `IntEnum` (members, `.name`, `.value`, subtyping).
 - Strict keyword arguments (`E006` on unexpected kwarg, duplicate positional+kwarg, or missing required argument) and built-in `dict`/`list`/`str`/`set`/`math` method return types.
@@ -100,13 +103,13 @@ def load_config(path: str) -> str:
     return open(path).read()
 ```
 
-If a `@pure` function transitively calls another function that reads files, accesses environment variables, opens sockets, or runs subprocesses, `sabik check` reports `E011` with the call chain.
+If a `@pure` function transitively calls another function that reads files, accesses environment variables, opens sockets, or runs subprocesses, `sabik check` reports `E011` with the call chain. Effect analysis also inspects `match`/`assert`/`raise`/nested defs/comprehensions/lambdas/f-strings, tracks local callable aliases (`f = eval`, `o = open`, `s = os.system`), and propagates cross-module imported function effects.
 
 ---
 
 ## 6. Native C++20 Loops & `par_range`
 
-Pure typed functions with numeric `for` loops over `range(...)`, `par_range(...)`, `i64_array`, `f64_array`, `memoryview`, scalar `interface`, or `list[Interface]` — including `math.*` functions (`sqrt`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `fabs`, `floor`, `ceil`, `pow`, `hypot`), nested loops, and disjoint `out[i] = ...` writes inside `par_range` — are compiled automatically to C++20 shared libraries and cached per region under `~/.sabik/cache/`:
+Pure typed functions with numeric `for` loops over `range(...)`, `par_range(...)`, `i64_array`, `f64_array`, `memoryview`, scalar `interface`, or `list[Interface]` — including `break`/`continue` (top-level `break` inside `par_range` is rejected), ternary `a if c else b`, single-eval chained comparisons (`a < b < c`), direct `for x in arr:` iteration, extended `math.*` functions (`sqrt`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `fabs`, `floor`, `ceil`, `pow`, `hypot`, `isnan`, `isinf`, `isfinite`), nested loops, and disjoint `out[i] = ...` writes inside `par_range` — are compiled automatically to C++20 shared libraries and cached per region under `~/.sabik/cache/`:
 
 ```python
 def sum_sq(n: int) -> int:
@@ -126,7 +129,8 @@ def par_sum_sq(n: int) -> int:
 - Use `sabik inspect <file> --target cpp` to view the exact C++20 code generated.
 - Pure `static inline` helpers can take buffers or `interface` structs and return `interface` structs by value (including top-level native functions returning scalar `interface` structs).
 - `par_range` supports `+=` (integer and `@fast_math` float), `min`/`max` reductions, 1D `out[i]`, and 2D row-disjoint `out[i * cols + j]` writes.
-- Non-reductive shared mutations inside `par_range` are rejected at compile time with `E012`.
+- Scalar-only native functions automatically try CPython C-API `METH_FASTCALL` bindings when `Python.h` is detected at compile time (transparently falling back to `ctypes.CDLL`; set `SABIK_NO_CAPI=1` to disable).
+- Non-reductive shared mutations, `outer_vars` overwrites, and mutating helper calls inside `par_range` are rejected at compile time with `E012`.
 - Without a C++ compiler (or with `SABIK_NO_CXX=1`), functions fall back cleanly to CPython with identical semantics.
 
 ---
@@ -136,4 +140,4 @@ def par_sum_sq(n: int) -> int:
 - Classes support `@property` (attribute access typing), `@classmethod` (`cls`), `@staticmethod`, return-type checking on methods, and variadic `*args: T` / `**kwargs: V`.
 - Comprehensions (`list`, `dict`, `set`) and generator expressions preserve element types.
 - `with expr as x:` infers `x` from `__enter__` (plus built-in `TextIO` / `BinaryIO` for `open(...)`), and `try ... except (A, B) as e:` types `e` as `A | B`.
-- `sabik lsp` provides incremental diagnostics, hover, `codeAction` Quick Fixes (`FixPatch`), local/cross-file `definition`, and `completion` (`.` / `["..."]` / prelude).
+- `sabik lsp` provides incremental diagnostics, rich `hover` (all symbols: `def`/`interface`/`class`/`Enum`/vars/params), `documentSymbol`, `signatureHelp`, `prepareRename`/`rename` (including open dependents), `codeAction` Quick Fixes (`FixPatch`), local/cross-file `definition`, and `completion` (`.` / `["..."]` / prelude).

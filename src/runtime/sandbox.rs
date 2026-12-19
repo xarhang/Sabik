@@ -80,15 +80,35 @@ pub fn execute_in_sandbox(
     std::fs::create_dir_all(&sbx_dir)?;
     let script_path = sbx_dir.join("entry.py");
 
-    // Layer-2 application-level audit hook blocking ctypes/cffi/dlopen inside Python
-    let audit_prelude = r#"import sys as _pys_sys
+    // Layer-2 application-level audit hook blocking ctypes/cffi/dlopen (and network/writes on non-Linux hosts)
+    let net_block = if !policy.allow_net { "True" } else { "False" };
+    let mut allowed_write_strs: Vec<String> = vec![sbx_dir.display().to_string()];
+    for p in &policy.allow_write {
+        allowed_write_strs.push(p.display().to_string());
+    }
+    let audit_prelude = format!(
+        r#"import sys as _pys_sys, os as _pys_os
+_PYS_BLOCK_NET = {net_block}
+_PYS_ALLOW_WRITES = {allowed_writes:?}
 def _pys_sandbox_audit(event, args):
     if event in ("ctypes.dlopen", "ctypes.dlsym", "ctypes.set_errno", "ctypes.call_function", "os.system", "subprocess.Popen"):
-        raise PermissionError(f"E011 CapabilityViolation: blocked by pys sandbox ({event})")
+        raise PermissionError(f"E011 CapabilityViolation: blocked by sabik sandbox ({{event}})")
     if event == "import" and args and str(args[0]).split(".")[0] in ("ctypes", "_ctypes", "cffi"):
-        raise PermissionError(f"E011 CapabilityViolation: blocked FFI import '{args[0]}' in sandbox")
+        raise PermissionError(f"E011 CapabilityViolation: blocked FFI import '{{args[0]}}' in sandbox")
+    if _PYS_BLOCK_NET and event in ("socket.__new__", "socket.connect", "socket.bind", "urllib.Request"):
+        raise PermissionError(f"E011 CapabilityViolation: blocked network operation ({{event}}) in sandbox")
+    if event == "open" and len(args) >= 2 and isinstance(args[0], (str, bytes)):
+        _mode = str(args[1])
+        if any(_c in _mode for _c in ("w", "a", "x", "+")):
+            _p = args[0].decode("utf-8", "ignore") if isinstance(args[0], bytes) else args[0]
+            _ap = _pys_os.path.abspath(_p)
+            if not any(_ap == _pys_os.path.abspath(_r) or _ap.startswith(_pys_os.path.abspath(_r) + _pys_os.sep) for _r in _PYS_ALLOW_WRITES):
+                raise PermissionError(f"E011 CapabilityViolation: blocked file write outside allowlist ({{_p}})")
 _pys_sys.addaudithook(_pys_sandbox_audit)
-"#;
+"#,
+        net_block = net_block,
+        allowed_writes = allowed_write_strs,
+    );
     let body_without_future = transformed
         .python_source
         .strip_prefix("from __future__ import annotations\n")
@@ -138,7 +158,50 @@ _pys_sys.addaudithook(_pys_sandbox_audit)
     };
     #[cfg(target_os = "linux")]
     let mut cmd = Command::new(&py_bin_resolved);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let profile_path = sbx_dir.join("policy.sb");
+        let mut sb = String::from(
+            "(version 1)\n(deny default)\n(allow process-exec)\n(allow process-fork)\n(allow sysctl-read)\n(allow mach-lookup)\n(allow signal (target self))\n(allow file-read* (subpath \"/System\") (subpath \"/usr\") (subpath \"/Library\") (subpath \"/opt/homebrew\") (subpath \"/private/var\") (subpath \"/dev\"))\n(allow file-write* (literal \"/dev/null\"))\n",
+        );
+        sb.push_str(&format!(
+            "(allow file-read* (subpath {:?}))\n(allow file-write* (subpath {:?}))\n",
+            sbx_dir.display().to_string(),
+            sbx_dir.display().to_string()
+        ));
+        if let Some(prefix) = python_bin.parent().and_then(|p| p.parent()) {
+            sb.push_str(&format!(
+                "(allow file-read* (subpath {:?}))\n",
+                prefix.display().to_string()
+            ));
+        }
+        for p in &policy.allow_read {
+            sb.push_str(&format!(
+                "(allow file-read* (subpath {:?}))\n",
+                p.display().to_string()
+            ));
+        }
+        for p in &policy.allow_write {
+            sb.push_str(&format!(
+                "(allow file-read* file-write* (subpath {:?}))\n",
+                p.display().to_string()
+            ));
+        }
+        if policy.allow_net {
+            sb.push_str("(allow network*)\n");
+        } else {
+            sb.push_str("(deny network*)\n");
+        }
+        let _ = std::fs::write(&profile_path, sb);
+        if Path::new("/usr/bin/sandbox-exec").is_file() {
+            let mut c = Command::new("/usr/bin/sandbox-exec");
+            c.arg("-f").arg(&profile_path).arg(&python_bin);
+            c
+        } else {
+            Command::new(&python_bin)
+        }
+    };
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let mut cmd = Command::new(&python_bin);
     cmd.arg("-I") // Isolated mode: ignores user site-packages and PYTHONPATH env
         .arg(&script_path)
@@ -178,12 +241,61 @@ _pys_sys.addaudithook(_pys_sandbox_audit)
         }
     }
 
-    let output = cmd
-        .output()
-        .with_context(|| format!("Failed to launch sandboxed '{}'", python_bin.display()))?;
+    #[cfg(windows)]
+    let (output, timed_out) = {
+        use std::io::Read;
+        cmd.stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let mut child = cmd
+            .spawn()
+            .with_context(|| format!("Failed to launch sandboxed '{}'", python_bin.display()))?;
+        let deadline = std::time::Instant::now()
+            + std::time::Duration::from_millis(policy.max_time_ms.max(100));
+        let mut timed_out = false;
+        let status = loop {
+            match child.try_wait()? {
+                Some(st) => break st,
+                None if std::time::Instant::now() >= deadline => {
+                    timed_out = true;
+                    let _ = child.kill();
+                    break child.wait()?;
+                }
+                None => std::thread::sleep(std::time::Duration::from_millis(10)),
+            }
+        };
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        if let Some(mut s) = child.stdout.take() {
+            let _ = s.read_to_end(&mut stdout);
+        }
+        if let Some(mut s) = child.stderr.take() {
+            let _ = s.read_to_end(&mut stderr);
+        }
+        (
+            std::process::Output {
+                status,
+                stdout,
+                stderr,
+            },
+            timed_out,
+        )
+    };
+    #[cfg(not(windows))]
+    let (output, timed_out) = (
+        cmd.output()
+            .with_context(|| format!("Failed to launch sandboxed '{}'", python_bin.display()))?,
+        false,
+    );
 
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let raw_stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    let raw_stderr = if timed_out {
+        format!(
+            "TimeoutError: sandboxed process exceeded max_time_ms ({} ms)\n",
+            policy.max_time_ms
+        )
+    } else {
+        String::from_utf8_lossy(&output.stderr).to_string()
+    };
     let stderr = remap_traceback(
         &raw_stderr,
         &script_path.display().to_string(),
@@ -193,7 +305,9 @@ _pys_sys.addaudithook(_pys_sandbox_audit)
     let _ = std::fs::remove_dir_all(&sbx_dir);
 
     #[cfg(unix)]
-    let exit_code = {
+    let exit_code = if timed_out {
+        124
+    } else {
         use std::os::unix::process::ExitStatusExt;
         output
             .status
@@ -201,7 +315,11 @@ _pys_sys.addaudithook(_pys_sandbox_audit)
             .unwrap_or_else(|| output.status.signal().map(|s| 128 + s).unwrap_or(1))
     };
     #[cfg(not(unix))]
-    let exit_code = output.status.code().unwrap_or(1);
+    let exit_code = if timed_out {
+        124
+    } else {
+        output.status.code().unwrap_or(1)
+    };
 
     Ok(ExecOutput {
         exit_code,

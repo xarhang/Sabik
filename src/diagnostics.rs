@@ -224,6 +224,125 @@ pub fn apply_fix_patches(source: &str, diagnostics: &[Diagnostic]) -> (String, u
     (result, applied)
 }
 
+/// Format one or more `CheckReport`s as a SARIF 2.1.0 JSON document for GitHub Code Scanning / CI.
+pub fn format_sarif(reports: &[CheckReport]) -> String {
+    let rules: Vec<serde_json::Value> = [
+        (
+            "E001",
+            "TypeMismatch",
+            "Type mismatch or definite-return / exhaustiveness violation",
+        ),
+        (
+            "E002",
+            "IncompatibleReassignment",
+            "Incompatible variable reassignment or Final violation",
+        ),
+        (
+            "E003",
+            "MissingTypeAnnotation",
+            "Missing type annotation in strict mode",
+        ),
+        (
+            "E004",
+            "InterfaceFieldError",
+            "Missing or invalid field on interface/object",
+        ),
+        (
+            "E005",
+            "UndefinedSymbol",
+            "Undefined variable, function, or type",
+        ),
+        (
+            "E006",
+            "ArityMismatch",
+            "Invalid positional or keyword argument count/name",
+        ),
+        (
+            "E007",
+            "InvalidSubscript",
+            "Invalid subscript key or non-subscriptable type",
+        ),
+        ("E008", "SyntaxError", "Python 3.14 syntax error"),
+        (
+            "E009",
+            "RuntimeValidationError",
+            "Boundary runtime schema validation error",
+        ),
+        (
+            "E010",
+            "ImportResolutionError",
+            "Unable to resolve imported module",
+        ),
+        (
+            "E011",
+            "CapabilityViolation",
+            "@pure or @allow capability contract violation",
+        ),
+        (
+            "E012",
+            "ParallelSafetyError",
+            "Unsafe mutation or non-deterministic reduction in par_range",
+        ),
+    ]
+    .iter()
+    .map(|(id, name, desc)| {
+        serde_json::json!({
+            "id": id,
+            "name": name,
+            "shortDescription": { "text": desc }
+        })
+    })
+    .collect();
+
+    let mut results = Vec::new();
+    for rep in reports {
+        for d in &rep.diagnostics {
+            let level = match d.severity {
+                Severity::Error => "error",
+                Severity::Warning => "warning",
+                Severity::Info => "note",
+            };
+            results.push(serde_json::json!({
+                "ruleId": d.code.as_str(),
+                "level": level,
+                "message": { "text": d.message },
+                "locations": [
+                    {
+                        "physicalLocation": {
+                            "artifactLocation": { "uri": rep.file },
+                            "region": {
+                                "startLine": d.line.max(1),
+                                "startColumn": d.column.max(1),
+                                "endLine": d.end_line.unwrap_or(d.line).max(1),
+                                "endColumn": d.end_column.unwrap_or(d.column + 1).max(1)
+                            }
+                        }
+                    }
+                ]
+            }));
+        }
+    }
+
+    let doc = serde_json::json!({
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "sabik",
+                        "version": env!("CARGO_PKG_VERSION"),
+                        "informationUri": "https://xarhang.github.io/sabik/",
+                        "rules": rules
+                    }
+                },
+                "results": results
+            }
+        ]
+    });
+    serde_json::to_string_pretty(&doc).unwrap_or_else(|_| "{}".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

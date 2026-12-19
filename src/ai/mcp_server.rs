@@ -49,6 +49,28 @@ pub fn handle_mcp_request(req: &Value) -> Option<Value> {
                         }
                     },
                     {
+                        "name": "sabik_check_virtual_batch",
+                        "description": "Validate multiple candidate .pys/.py files together with cross-file resolution, returning diagnostics, effects, execution tiers, and perf upgrade hints.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "files": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "path": {"type": "string"},
+                                            "source": {"type": "string"}
+                                        },
+                                        "required": ["path", "source"]
+                                    }
+                                },
+                                "strict": {"type": "boolean"}
+                            },
+                            "required": ["files"]
+                        }
+                    },
+                    {
                         "name": "sabik_context",
                         "description": "Return token-efficient AST symbol slice + dependency signatures + caller blast radius (works on .py and .pys).",
                         "inputSchema": {
@@ -149,6 +171,72 @@ fn dispatch_mcp_tool(tool: &str, args: &Value) -> Value {
             json!({
                 "check": check,
                 "explain": explain
+            })
+        }
+        "sabik_check_virtual_batch" => {
+            let strict = args["strict"].as_bool().unwrap_or(false);
+            let Some(files) = args["files"].as_array() else {
+                return json!({"error": "Missing 'files' array"});
+            };
+            let stage_dir = std::env::temp_dir().join(format!(
+                "sabik_mcp_batch_{}_{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0)
+            ));
+            if let Err(e) = std::fs::create_dir_all(&stage_dir) {
+                return json!({"error": e.to_string()});
+            }
+            let mut staged = Vec::new();
+            for item in files {
+                let rel = item["path"].as_str().unwrap_or("virtual.pys");
+                let rel_clean = rel.trim_start_matches(['/', '\\']).replace("..", "");
+                let src = item["source"].as_str().unwrap_or("");
+                let dst = stage_dir.join(&rel_clean);
+                if let Some(parent) = dst.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if std::fs::write(&dst, src).is_ok() {
+                    staged.push((rel.to_string(), dst, src.to_string()));
+                }
+            }
+            let mut results = Vec::new();
+            let mut total_errors = 0usize;
+            for (display_path, full_path, src) in &staged {
+                let compiled = compile_source(full_path, src, strict);
+                let check = CheckReport::new(display_path.clone(), compiled.diagnostics);
+                total_errors += check
+                    .diagnostics
+                    .iter()
+                    .filter(|d| d.severity == crate::diagnostics::Severity::Error)
+                    .count();
+                let explain = match (&compiled.hir, &compiled.effects, &compiled.analysis) {
+                    (Some(h), Some(e), Some(a)) => Some(build_explain_report(h, e, a)),
+                    _ => None,
+                };
+                let mut upgrade_hints = Vec::new();
+                if let Some(ref ex) = explain {
+                    for f in &ex.functions {
+                        if let Some(fb) = &f.fallback {
+                            upgrade_hints.push(format!("{}: {}", f.name, fb.hint));
+                        }
+                    }
+                }
+                results.push(json!({
+                    "path": display_path,
+                    "check": check,
+                    "explain": explain,
+                    "upgrade_hints": upgrade_hints
+                }));
+            }
+            let _ = std::fs::remove_dir_all(&stage_dir);
+            json!({
+                "status": if total_errors > 0 { "error" } else { "ok" },
+                "files_checked": results.len(),
+                "total_errors": total_errors,
+                "results": results
             })
         }
         "sabik_context" => {

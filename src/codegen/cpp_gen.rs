@@ -534,6 +534,8 @@ pub fn generate_cpp_regions(
                 structs: &structs,
                 ok: true,
                 trap_var: "_pys_trap",
+                loop_depth: 0,
+                in_par_body: false,
             };
             for p in &hparams {
                 let local_ty = match &p.ty {
@@ -585,6 +587,8 @@ pub fn generate_cpp_regions(
             structs: &structs,
             ok: true,
             trap_var: "_pys_trap",
+            loop_depth: 0,
+            in_par_body: false,
         };
         for p in &params {
             ctx.vars.insert(p.name.clone(), p.ty.clone());
@@ -630,6 +634,18 @@ pub fn generate_cpp_regions(
             cpp.push_str(&format!("    return {}{{}};\n", c_type_name(&ret_ty)));
         }
         cpp.push_str("}\n");
+
+        // Optional CPython C-API `METH_FASTCALL` shim for scalar-only functions (~40-60ns vs ~939ns ctypes)
+        let is_scalar_only = params
+            .iter()
+            .all(|p| matches!(p.ty, NativeType::I64 | NativeType::F64 | NativeType::Bool))
+            && matches!(
+                ret_ty,
+                NativeType::I64 | NativeType::F64 | NativeType::Bool | NativeType::Void
+            );
+        if is_scalar_only {
+            cpp.push_str(&emit_cpython_fastcall_shim(&c_symbol, &params, &ret_ty));
+        }
 
         regions.push(GeneratedCppRegion {
             spec: NativeFuncSpec {
@@ -749,6 +765,8 @@ struct FnCppEmitter<'a> {
     structs: &'a BTreeMap<String, ObjectShape>,
     ok: bool,
     trap_var: &'static str,
+    loop_depth: usize,
+    in_par_body: bool,
 }
 
 impl<'a> FnCppEmitter<'a> {
@@ -934,15 +952,28 @@ impl<'a> FnCppEmitter<'a> {
                 }
                 out.push('\n');
             }
+            Stmt::Break(_) => {
+                if self.in_par_body && self.loop_depth == 0 {
+                    // Reject top-level `break` inside `par_range` chunk so exit order matches Python
+                    self.ok = false;
+                } else {
+                    out.push_str(&format!("{pad}break;\n"));
+                }
+            }
+            Stmt::Continue(_) => {
+                out.push_str(&format!("{pad}continue;\n"));
+            }
             Stmt::While(w) => {
                 let Some((cond, _)) = self.emit_expr(&w.test) else {
                     self.ok = false;
                     return;
                 };
                 out.push_str(&format!("{pad}while ({cond}) {{\n"));
+                self.loop_depth += 1;
                 for s in &w.body {
                     self.emit_stmt(s, indent + 1, out);
                 }
+                self.loop_depth -= 1;
                 out.push_str(&format!("{pad}}}\n"));
             }
             Stmt::For(f) => {
@@ -950,6 +981,50 @@ impl<'a> FnCppEmitter<'a> {
                     self.ok = false;
                     return;
                 };
+                // Direct buffer/struct-slice iteration: `for x in arr:`
+                let is_range_call = matches!(
+                    f.iter.as_ref(),
+                    Expr::Call(call) if matches!(call.func.as_ref(), Expr::Name(n) if n.id.as_str() == "range" || n.id.as_str() == "par_range")
+                );
+                if !is_range_call {
+                    let Some((arr_code, arr_ty)) = self.emit_expr(&f.iter) else {
+                        self.ok = false;
+                        return;
+                    };
+                    let elem_ty = match arr_ty {
+                        NativeType::SliceI64 => NativeType::I64,
+                        NativeType::SliceF64 => NativeType::F64,
+                        NativeType::SliceStruct(ref sh) => NativeType::StructVal(sh.clone()),
+                        _ => {
+                            self.ok = false;
+                            return;
+                        }
+                    };
+                    let raw_vname = iter_var.id.to_string();
+                    let vname = cpp_ident(&raw_vname);
+                    let elem_ct = c_type_name(&elem_ty);
+                    let arr_ct = c_type_name(&arr_ty);
+                    let saved_vars = self.vars.clone();
+                    self.vars.insert(raw_vname, elem_ty);
+                    out.push_str(&format!("{pad}{{\n"));
+                    out.push_str(&format!(
+                        "{pad}    {arr_ct} _iter_{vname} = ({arr_code});\n"
+                    ));
+                    out.push_str(&format!(
+                        "{pad}    for (size_t _ii_{vname} = 0; _ii_{vname} < _iter_{vname}.len; ++_ii_{vname}) {{\n"
+                    ));
+                    out.push_str(&format!(
+                        "{pad}        {elem_ct} {vname} = _iter_{vname}.data[_ii_{vname}];\n"
+                    ));
+                    self.loop_depth += 1;
+                    for s in &f.body {
+                        self.emit_stmt(s, indent + 2, out);
+                    }
+                    self.loop_depth -= 1;
+                    out.push_str(&format!("{pad}    }}\n{pad}}}\n"));
+                    self.vars = saved_vars;
+                    return;
+                }
                 let Expr::Call(call) = f.iter.as_ref() else {
                     self.ok = false;
                     return;
@@ -1020,12 +1095,18 @@ impl<'a> FnCppEmitter<'a> {
                     // Emit parallel worker body using `_local_trap` (and thread-local accumulator if reducing)
                     self.vars = saved_vars.clone();
                     let prev_tv = self.trap_var;
+                    let prev_par = self.in_par_body;
+                    let prev_ld = self.loop_depth;
                     self.trap_var = "_local_trap";
+                    self.in_par_body = true;
+                    self.loop_depth = 0;
                     let mut par_body = String::new();
                     for s in &f.body {
                         self.emit_stmt(s, indent + 4, &mut par_body);
                     }
                     self.trap_var = prev_tv;
+                    self.in_par_body = prev_par;
+                    self.loop_depth = prev_ld;
                     self.vars = saved_vars;
 
                     let (line, col) = self.pos(f.range());
@@ -1330,22 +1411,63 @@ impl<'a> FnCppEmitter<'a> {
                 }
                 Some((parts.join(op_str), NativeType::Bool))
             }
+            Expr::If(ie) => {
+                let (cond_c, _) = self.emit_expr(&ie.test)?;
+                let (then_c, then_t) = self.emit_expr(&ie.body)?;
+                let (else_c, else_t) = self.emit_expr(&ie.orelse)?;
+                let res_ty = if then_t == NativeType::F64 || else_t == NativeType::F64 {
+                    NativeType::F64
+                } else {
+                    then_t
+                };
+                let tc = if res_ty == NativeType::F64 {
+                    format!("static_cast<double>({then_c})")
+                } else {
+                    then_c
+                };
+                let ec = if res_ty == NativeType::F64 {
+                    format!("static_cast<double>({else_c})")
+                } else {
+                    else_c
+                };
+                Some((format!("(({cond_c}) ? ({tc}) : ({ec}))"), res_ty))
+            }
             Expr::Compare(c) => {
-                if c.ops.len() != 1 || c.operands.len() != 2 {
+                if c.ops.is_empty() || c.operands.len() != c.ops.len() + 1 {
                     return None;
                 }
-                let (lc, _) = self.emit_expr(&c.operands[0])?;
-                let (rc, _) = self.emit_expr(&c.operands[1])?;
-                let op = match c.ops[0] {
-                    CmpOp::Eq => "==",
-                    CmpOp::NotEq => "!=",
-                    CmpOp::Lt => "<",
-                    CmpOp::LtE => "<=",
-                    CmpOp::Gt => ">",
-                    CmpOp::GtE => ">=",
-                    _ => return None,
+                let op_str = |op: CmpOp| -> Option<&'static str> {
+                    match op {
+                        CmpOp::Eq => Some("=="),
+                        CmpOp::NotEq => Some("!="),
+                        CmpOp::Lt => Some("<"),
+                        CmpOp::LtE => Some("<="),
+                        CmpOp::Gt => Some(">"),
+                        CmpOp::GtE => Some(">="),
+                        _ => None,
+                    }
                 };
-                Some((format!("(({lc}) {op} ({rc}))"), NativeType::Bool))
+                if c.ops.len() == 1 {
+                    let (lc, _) = self.emit_expr(&c.operands[0])?;
+                    let (rc, _) = self.emit_expr(&c.operands[1])?;
+                    let op = op_str(c.ops[0])?;
+                    return Some((format!("(({lc}) {op} ({rc}))"), NativeType::Bool));
+                }
+                // Chained comparison `a < b < c`: evaluate each operand at most once with short-circuiting
+                let mut body = String::from("[&]() -> bool { ");
+                let (first_c, _) = self.emit_expr(&c.operands[0])?;
+                body.push_str(&format!("auto _cmp0 = ({first_c}); "));
+                for (i, op_tok) in c.ops.iter().enumerate() {
+                    let op = op_str(*op_tok)?;
+                    let (next_c, _) = self.emit_expr(&c.operands[i + 1])?;
+                    let prev_v = format!("_cmp{i}");
+                    let next_v = format!("_cmp{}", i + 1);
+                    body.push_str(&format!(
+                        "auto {next_v} = ({next_c}); if (!({prev_v} {op} {next_v})) return false; "
+                    ));
+                }
+                body.push_str("return true; }()");
+                Some((body, NativeType::Bool))
             }
             Expr::Subscript(s) => {
                 let (vc, vt) = self.emit_expr(&s.value)?;
@@ -1520,6 +1642,56 @@ impl<'a> FnCppEmitter<'a> {
                                     return Some((
                                         format!("std::hypot(static_cast<double>({x}), static_cast<double>({y}))"),
                                         NativeType::F64,
+                                    ));
+                                }
+                                ("asin", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("pys_math_asin(static_cast<double>({x}), {tv}, {line}, {col})"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("acos", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("pys_math_acos(static_cast<double>({x}), {tv}, {line}, {col})"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("atan", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("pys_math_atan(static_cast<double>({x}))"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("atan2", 2) => {
+                                    let (y, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    let (x, _) = self.emit_expr(&c.arguments.args[1])?;
+                                    return Some((
+                                        format!("pys_math_atan2(static_cast<double>({y}), static_cast<double>({x}))"),
+                                        NativeType::F64,
+                                    ));
+                                }
+                                ("isnan", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("pys_math_isnan(static_cast<double>({x}))"),
+                                        NativeType::Bool,
+                                    ));
+                                }
+                                ("isinf", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("pys_math_isinf(static_cast<double>({x}))"),
+                                        NativeType::Bool,
+                                    ));
+                                }
+                                ("isfinite", 1) => {
+                                    let (x, _) = self.emit_expr(&c.arguments.args[0])?;
+                                    return Some((
+                                        format!("pys_math_isfinite(static_cast<double>({x}))"),
+                                        NativeType::Bool,
                                     ));
                                 }
                                 _ => return None,
@@ -1748,4 +1920,103 @@ impl<'a> FnCppEmitter<'a> {
             Some((code, NativeType::I64))
         }
     }
+}
+
+fn emit_cpython_fastcall_shim(
+    c_symbol: &str,
+    params: &[NativeParam],
+    ret_ty: &NativeType,
+) -> String {
+    let mod_name = format!("pys_ext_{c_symbol}");
+    let mut s = String::new();
+    s.push_str(&format!(
+        r#"
+#ifdef SABIK_HAS_PYTHON_H
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+
+static PyObject* _sabik_fc_{c_symbol}(PyObject* /*self*/, PyObject* const* args, Py_ssize_t nargs) {{
+    if (nargs != {}) {{
+        Py_RETURN_NOTIMPLEMENTED;
+    }}
+"#,
+        params.len()
+    ));
+    let mut call_args = Vec::with_capacity(params.len() + 1);
+    for (i, p) in params.iter().enumerate() {
+        match p.ty {
+            NativeType::I64 => {
+                s.push_str(&format!(
+                    "    if (!PyLong_Check(args[{i}])) {{ Py_RETURN_NOTIMPLEMENTED; }}\n    int _ovf_{i} = 0;\n    long long _a_{i} = PyLong_AsLongLongAndOverflow(args[{i}], &_ovf_{i});\n    if (_ovf_{i} != 0 || PyErr_Occurred()) {{ PyErr_Clear(); Py_RETURN_NOTIMPLEMENTED; }}\n"
+                ));
+                call_args.push(format!("static_cast<int64_t>(_a_{i})"));
+            }
+            NativeType::F64 => {
+                s.push_str(&format!(
+                    "    double _a_{i} = PyFloat_AsDouble(args[{i}]);\n    if (PyErr_Occurred()) {{ PyErr_Clear(); Py_RETURN_NOTIMPLEMENTED; }}\n"
+                ));
+                call_args.push(format!("_a_{i}"));
+            }
+            NativeType::Bool => {
+                s.push_str(&format!(
+                    "    int _a_{i} = PyObject_IsTrue(args[{i}]);\n    if (_a_{i} < 0) {{ PyErr_Clear(); Py_RETURN_NOTIMPLEMENTED; }}\n"
+                ));
+                call_args.push(format!("(_a_{i} != 0)"));
+            }
+            _ => unreachable!(),
+        }
+    }
+    call_args.push("&_trap".to_string());
+    s.push_str("    PysTrapInfo _trap{0, 0, 0};\n");
+    if *ret_ty == NativeType::Void {
+        s.push_str(&format!("    {c_symbol}({});\n", call_args.join(", ")));
+    } else {
+        s.push_str(&format!(
+            "    auto _res = {c_symbol}({});\n",
+            call_args.join(", ")
+        ));
+    }
+    s.push_str(
+        r#"    if (_trap.status == 1) { Py_RETURN_NOTIMPLEMENTED; }
+    if (_trap.status == 2) { PyErr_SetString(PyExc_ZeroDivisionError, "division by zero"); return nullptr; }
+    if (_trap.status == 3) { PyErr_SetString(PyExc_IndexError, "index out of range"); return nullptr; }
+    if (_trap.status == 4) { PyErr_SetString(PyExc_ValueError, "invalid value"); return nullptr; }
+"#,
+    );
+    match ret_ty {
+        NativeType::I64 => {
+            s.push_str("    return PyLong_FromLongLong(static_cast<long long>(_res));\n");
+        }
+        NativeType::F64 => s.push_str("    return PyFloat_FromDouble(_res);\n"),
+        NativeType::Bool => s.push_str("    return PyBool_FromLong(_res ? 1 : 0);\n"),
+        NativeType::Void => s.push_str("    Py_RETURN_NONE;\n"),
+        _ => unreachable!(),
+    }
+    s.push_str(&format!(
+        r#"}}
+
+static PyMethodDef _sabik_methods_{c_symbol}[] = {{
+    {{"call", reinterpret_cast<PyCFunction>(_sabik_fc_{c_symbol}), METH_FASTCALL, "Sabik fast native call"}},
+    {{nullptr, nullptr, 0, nullptr}}
+}};
+
+static struct PyModuleDef _sabik_mod_{c_symbol} = {{
+    PyModuleDef_HEAD_INIT,
+    "{mod_name}",
+    nullptr,
+    -1,
+    _sabik_methods_{c_symbol},
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr
+}};
+
+PyMODINIT_FUNC PyInit_{mod_name}(void) {{
+    return PyModule_Create(&_sabik_mod_{c_symbol});
+}}
+#endif
+"#
+    ));
+    s
 }

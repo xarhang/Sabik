@@ -311,7 +311,107 @@ function startLsp(context) {
       "[",
       '"',
       "'"
-    )
+    ),
+    vscode.languages.registerDocumentSymbolProvider("sabik", {
+      async provideDocumentSymbols(doc) {
+        const res = await sendRequest("textDocument/documentSymbol", {
+          textDocument: { uri: doc.uri.toString() },
+        });
+        if (!Array.isArray(res)) {
+          return [];
+        }
+        const toSym = (s) => {
+          const r = s.range || { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+          const sr = s.selectionRange || r;
+          const ds = new vscode.DocumentSymbol(
+            s.name || "symbol",
+            s.detail || "",
+            typeof s.kind === "number" ? s.kind - 1 : vscode.SymbolKind.Variable,
+            new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character),
+            new vscode.Range(sr.start.line, sr.start.character, sr.end.line, sr.end.character)
+          );
+          if (Array.isArray(s.children)) {
+            ds.children = s.children.map(toSym);
+          }
+          return ds;
+        };
+        return res.map(toSym);
+      },
+    }),
+    vscode.languages.registerSignatureHelpProvider(
+      "sabik",
+      {
+        async provideSignatureHelp(doc, position) {
+          const res = await sendRequest("textDocument/signatureHelp", {
+            textDocument: { uri: doc.uri.toString() },
+            position: { line: position.line, character: position.character },
+          });
+          if (!res || !Array.isArray(res.signatures) || res.signatures.length === 0) {
+            return null;
+          }
+          const help = new vscode.SignatureHelp();
+          help.signatures = res.signatures.map((sig) => {
+            const si = new vscode.SignatureInformation(sig.label || "");
+            si.parameters = (sig.parameters || []).map(
+              (p) => new vscode.ParameterInformation(p.label || "")
+            );
+            return si;
+          });
+          help.activeSignature = res.activeSignature || 0;
+          help.activeParameter = res.activeParameter || 0;
+          return help;
+        },
+      },
+      "(",
+      ","
+    ),
+    vscode.languages.registerRenameProvider("sabik", {
+      async prepareRename(doc, position) {
+        const res = await sendRequest("textDocument/prepareRename", {
+          textDocument: { uri: doc.uri.toString() },
+          position: { line: position.line, character: position.character },
+        });
+        if (!res || !res.range) {
+          throw new Error("Cannot rename this symbol");
+        }
+        return {
+          range: new vscode.Range(
+            res.range.start.line,
+            res.range.start.character,
+            res.range.end.line,
+            res.range.end.character
+          ),
+          placeholder: res.placeholder || "",
+        };
+      },
+      async provideRenameEdits(doc, position, newName) {
+        const res = await sendRequest("textDocument/rename", {
+          textDocument: { uri: doc.uri.toString() },
+          position: { line: position.line, character: position.character },
+          newName,
+        });
+        if (!res || !res.changes) {
+          return null;
+        }
+        const edit = new vscode.WorkspaceEdit();
+        for (const [targetUri, edits] of Object.entries(res.changes)) {
+          const uriObj = vscode.Uri.parse(targetUri);
+          for (const te of edits || []) {
+            edit.replace(
+              uriObj,
+              new vscode.Range(
+                te.range.start.line,
+                te.range.start.character,
+                te.range.end.line,
+                te.range.end.character
+              ),
+              te.newText || ""
+            );
+          }
+        }
+        return edit;
+      },
+    })
   );
 }
 

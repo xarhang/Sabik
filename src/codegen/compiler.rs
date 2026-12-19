@@ -6,8 +6,43 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(unix)]
+use std::sync::OnceLock;
 
 static BUILD_NONCE: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(unix)]
+fn detect_python_include_dir() -> Option<PathBuf> {
+    if std::env::var("SABIK_NO_CAPI").as_deref() == Ok("1") {
+        return None;
+    }
+    static INC: OnceLock<Option<PathBuf>> = OnceLock::new();
+    INC.get_or_init(|| {
+        let py = std::env::var("PYO3_PYTHON").unwrap_or_else(|_| "python3".to_string());
+        let out = Command::new(&py)
+            .args([
+                "-c",
+                "import sysconfig; print(sysconfig.get_path('include') or '')",
+            ])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let dir = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+        if dir.join("Python.h").is_file() {
+            Some(dir)
+        } else {
+            None
+        }
+    })
+    .clone()
+}
+
+#[cfg(not(unix))]
+fn detect_python_include_dir() -> Option<PathBuf> {
+    None
+}
 
 #[derive(Debug, Clone)]
 pub struct CppToolchain {
@@ -88,9 +123,16 @@ pub fn compile_or_load_region(
         .map(|c| c.id.as_str())
         .unwrap_or("prebuilt-only");
 
+    let py_include = detect_python_include_dir();
+    let capi_tag = if py_include.is_some() {
+        "capi"
+    } else {
+        "nocapi"
+    };
     let key_input = format!(
-        "v8|{}|{}|{}|{}",
+        "v9|{}|{}|{}|{}|{}",
         cpu_fp,
+        capi_tag,
         if region.spec.fast_math {
             "fast"
         } else {
@@ -151,6 +193,13 @@ pub fn compile_or_load_region(
     }
     if cfg!(windows) {
         cmd.arg("-static-libgcc").arg("-static-libstdc++");
+    }
+    if let Some(ref inc_dir) = py_include {
+        cmd.arg("-DSABIK_HAS_PYTHON_H")
+            .arg(format!("-I{}", inc_dir.display()));
+        if cfg!(target_os = "macos") {
+            cmd.arg("-undefined").arg("dynamic_lookup");
+        }
     }
 
     cmd.arg(&cpp_path).arg("-o").arg(&tmp_so_path);

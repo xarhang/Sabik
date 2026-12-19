@@ -312,3 +312,130 @@ def bypass_helper_mut(out: i64_array, n: int) -> None:
         res.diagnostics
     );
 }
+
+#[test]
+fn cpp20_break_continue_ternary_chained_cmp_iter_and_extended_math() {
+    use sabik::codegen::cpp_gen::generate_cpp_regions;
+    use sabik::runtime::executor::execute_file;
+
+    let dir = temp_dir("cpp20_l3");
+    let src = r#"import math
+
+@pure
+def search_skip(arr: i64_array, target: int, skip: int) -> int:
+    acc: int = 0
+    for x in arr:
+        if x == skip:
+            continue
+        if x == target:
+            acc = acc + x
+            break
+        acc = acc + (x if x > 0 else -x)
+    return acc
+
+@pure
+def chained_check(a: int, b: int, c: int) -> bool:
+    for _ in range(1):
+        return a <= b < c
+    return False
+
+@pure
+def ext_math_loop(xs: f64_array) -> float:
+    total: float = 0.0
+    for x in xs:
+        total = total + math.asin(x) + math.acos(x) + math.atan(x) + math.atan2(x, 1.0)
+    return total
+
+@pure
+def pred_math(x: float) -> bool:
+    for _ in range(1):
+        return math.isfinite(x) and not math.isnan(x) and not math.isinf(x)
+    return False
+
+@pure
+def bad_asin(x: float) -> float:
+    for _ in range(1):
+        return math.asin(x)
+    return 0.0
+
+@pure
+def sum_scalar(n: int) -> int:
+    total: int = 0
+    for i in range(n):
+        total = total + i
+    return total
+
+arr = i64_array([2, -3, 5, 7, 11])
+print("SEARCH:", search_skip(arr, 7, -3))
+print("CHAIN:", chained_check(1, 2, 3), chained_check(1, 3, 3))
+
+xs = f64_array([0.0, 0.5, -0.5])
+print("EMATH_OK:", abs(ext_math_loop(xs) - (3.0 * (math.pi / 2.0))) < 1e-9)
+print("PRED:", pred_math(1.0), pred_math(float("inf")))
+print("SCALAR:", sum_scalar(101))
+
+try:
+    bad_asin(2.0)
+    print("TRAP: FAIL")
+except ValueError:
+    print("TRAP: OK")
+"#;
+    let file = dir.join("l3.pys");
+    std::fs::write(&file, src).unwrap();
+
+    let compiled = compile_source(&file, src, true);
+    let errs: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(errs.is_empty(), "compile errors: {errs:?}");
+
+    let regions = generate_cpp_regions(
+        compiled.hir.as_ref().unwrap(),
+        compiled.analysis.as_ref().unwrap(),
+        src,
+        &compiled.lowered_parse_source,
+    );
+    for expected in [
+        "search_skip",
+        "chained_check",
+        "ext_math_loop",
+        "pred_math",
+        "bad_asin",
+        "sum_scalar",
+    ] {
+        assert!(
+            regions.iter().any(|r| r.spec.py_name == expected),
+            "expected native C++20 region for {expected}"
+        );
+    }
+
+    // Run both with C-API fast-path enabled (default on Unix w/ Python.h) AND with SABIK_NO_CAPI=1
+    let out = execute_file(&file, &[], true).expect("execute l3.pys");
+    assert_eq!(out.exit_code, 0, "stderr: {}", out.stderr);
+    assert!(out.stdout.contains("SEARCH: 14"), "stdout: {}", out.stdout);
+    assert!(
+        out.stdout.contains("CHAIN: True False"),
+        "stdout: {}",
+        out.stdout
+    );
+    assert!(
+        out.stdout.contains("EMATH_OK: True"),
+        "stdout: {}",
+        out.stdout
+    );
+    assert!(
+        out.stdout.contains("PRED: True False"),
+        "stdout: {}",
+        out.stdout
+    );
+    assert!(
+        out.stdout.contains("SCALAR: 5050"),
+        "stdout: {}",
+        out.stdout
+    );
+    assert!(out.stdout.contains("TRAP: OK"), "stdout: {}", out.stdout);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

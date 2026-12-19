@@ -26,8 +26,8 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 - **Workspace Root:** `.` (`sabik` repository root)
 - **Current Active Phase:** **All 4 Phases Complete (`27 / 27` tasks verified)**
 - **Last Build / Test Status:**
-  - `cargo test`: **104 passed, 0 failed, 0 warnings** (`5` unit + `6` Tier-0 deep audit + `6` world-class verification + `8` adversarial torture + `13` 4-layer compiler hardening + `14` comprehensive frontend/CLI + `7` comprehensive runtime/security + `5` multi-file & expanded types + `7` Phase 2 v0.2 upgrades + `4` Phase 3 upgrades [multi-file bundler/atomic extract, LSP URI/codeAction/definition/completion, `@property`/`@classmethod`/`@staticmethod`/`with`/`try`/`*args`/`**kwargs`/`SetComp`, C++20 `min`/`max`/parallel reductions/2D `out[i*cols+j]`/struct returns] + `10` Phase 1A + `5` Phase 1B + `7` Phase 2 + `3` Phase 3 + `4` Phase 4)
-  - `cargo fmt --check` & `cargo clippy --all-targets -- -D warnings`: **Passed (`0` warnings)**
+  - `cargo test`: **119 passed, 0 failed, 0 warnings** (standalone `--no-default-features`: **116 passed, 0 failed, 0 warnings**; `6` unit + `7` Tier-0 deep audit + `6` world-class verification + `8` adversarial torture + `13` 4-layer compiler hardening + `14` comprehensive frontend/CLI + `7` comprehensive runtime/security + `5` multi-file & expanded types + `7` Phase 2 v0.2 upgrades + `4` Phase 3 upgrades + `8` Phase 4 core soundness + `6` Phase 4 tooling/sandbox + `10` Phase 1A + `5` Phase 1B + `7` Phase 2 + `2` Phase 3 + `4` Phase 4)
+  - `cargo fmt --check` & dual-mode `cargo clippy --all-targets -- -D warnings`: **Passed (`0` warnings)**
   - `cargo build --release`: **Passed (`0` warnings)** → `./target/release/sabik`
   - `python3 benchmarks/bench.py` (2M iters vs CPython 3.14.4): `sum_sq` **`156.2x` (`0.80 ms`)**, `par_sum_sq` **`134.0x` (`0.95 ms`)**, `dot_f64` **`70.4x` (`2.63 ms`)**, `struct_loop` **`169.9x` (`2.27 ms`)**
   - `todo!()` audit: **0 occurrences**
@@ -81,7 +81,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 
 ---
 
-## 3. File & Symbol Registry (108 Verified Files)
+## 3. File & Symbol Registry (113 Verified Files)
 
 | Path | Phase | Status | Lines | SHA-256 (12) | Key Public Symbols / Purpose |
 |---|---|---|---:|---|---|
@@ -90,85 +90,88 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `Cargo.toml` | P1A–P3 | `verified` | 38 | `c2f9384ee64b` | `sabik` (lib & bin), `v0.1.2`, optional `embedded = ["dep:pyo3"]` (`default = ["embedded"]`), pinned `ruff_python_parser = "=0.0.24"` |
 | `pyproject.toml` | P4 | `verified` | 39 | `8a9d4940ce67` | `maturin` (`bindings = "bin"`, `no-default-features = true`, `v0.1.2`) packaging for `pip install sabik` / `uv tool install sabik` |
 | `build.rs` | P3 | `verified` | 40 | `ba73c95b52f9` | Skips `libpython` lookup unless `CARGO_FEATURE_EMBEDDED` is enabled |
-| `README.md` | P4 | `verified` | 165 | `5805419731a5` | Grounded Sabik README with PyPI/uv/crates.io/one-liner install, badges, star origin, Shared-HIR positioning & synced benchmarks |
+| `README.md` | P4 | `verified` | 169 | `f4a1d7ac628d` | Grounded Sabik README with PyPI/uv/crates.io/one-liner install, badges, star origin, Shared-HIR positioning, Layers 1–6 & synced benchmarks |
 | `SECURITY.md` | P4 | `verified` | 47 | `f638f8368a3d` | Vulnerability reporting policy & Linux `--sandbox` threat model |
-| `CHANGELOG.md` | P4 | `verified` | 89 | `8eaab31569ec` | Keep-a-Changelog release history (`[Unreleased]`, `[0.1.2]`, `[0.1.1]`, `[0.1.0]`) |
+| `CHANGELOG.md` | P4 | `verified` | 91 | `6bce445d950d` | Keep-a-Changelog release history (`[Unreleased]`, `[0.1.2]`, `[0.1.1]`, `[0.1.0]`) |
 | `CONTRIBUTING.md` | P4 | `verified` | 56 | `415e2cea7d74` | Dev setup, verification commands, engineering rules & PR checklist |
 | `CODE_OF_CONDUCT.md` | P4 | `verified` | 30 | `f7a015844477` | Contributor Covenant v2.1 |
 | `LICENSE` | P4 | `verified` | 21 | `e76be56527cb` | MIT License |
 | `.gitignore` | P4 | `verified` | 16 | `358070526953` | Ignores `/target/`, `.venv/`, `__pycache__/`, `*.so`, `.pys/` |
 | `install.sh` | P4 | `verified` | 94 | `5e1269e72fb4` | POSIX one-liner installer (SHA-256 verified release download or `--from-source` build into `~/.local/bin/sabik`) |
 | `install.ps1` | P4 | `verified` | 50 | `77d1a261e68f` | Windows PowerShell one-liner installer (SHA-256 verified + User `PATH` setup) |
-| `.github/workflows/ci.yml` | P4 | `verified` | 100 | `2594bcac5c50` | GitHub Actions CI (SHA-256 checkout, tests both default + `--no-default-features`, verifies zero `libpython` link on standalone binary, 3-OS matrix) |
+| `.github/workflows/ci.yml` | P4 | `verified` | 107 | `a7b8e02d29da` | GitHub Actions CI (SHA-256 checkout, dual-mode clippy/tests, `libpython` check, `--format sarif` & `audit` smoke checks, 3-OS matrix) |
 | `.github/workflows/release.yml` | P4 | `verified` | 168 | `7b61f30a78d6` | GitHub Actions tag release (`v*`): Linux `x86_64`+`aarch64`, macOS `aarch64`, Windows `x64`, `maturin` wheels/sdist, and PyPI Trusted Publisher |
 | `.github/workflows/pages.yml` | P4 | `verified` | 46 | `9aaba060cabf` | GitHub Pages deployment workflow (`SHA-256` checkout, `configure-pages@v6`, `upload-pages-artifact@v5`, `deploy-pages@v5` Node 24, stages `llms.txt`/`llms-full.txt`) |
 | `.github/dependabot.yml` | P4 | `verified` | 10 | `514557e7c518` | Weekly Dependabot security updates for Cargo & GitHub Actions |
 | `.github/ISSUE_TEMPLATE/bug_report.md` | P4 | `verified` | 34 | `f67b06f7da69` | Bug report template with environment & minimal `.pys` repro fields |
 | `.github/ISSUE_TEMPLATE/feature_request.md` | P4 | `verified` | 21 | `f5adcfd3d982` | Feature request template |
 | `.github/pull_request_template.md` | P4 | `verified` | 12 | `c9782f4a2cf8` | Pull request verification checklist |
-| `docs/language-guide.md` | P4 | `verified` | 139 | `31b63639f93a` | User guide for `.pys` syntax, aliases/`NewType`/`Enum`, classes/`with`/`try`/`*args`, C++20 `math.*`/`min`/`max`/2D `par_range` & LSP |
-| `docs/cli-reference.md` | P4 | `verified` | 98 | `9f44ca1b66cf` | Complete reference for all 15 `sabik` CLI subcommands and flags |
+| `docs/language-guide.md` | P4 | `verified` | 143 | `9d9d67e91cc2` | User guide for `.pys` syntax, `Final`/definite-return/narrowing/`match`/stdlib stubs, C++20 control flow/C-API & rich LSP |
+| `docs/cli-reference.md` | P4 | `verified` | 113 | `840d625bcfb0` | Complete reference for all 17 `sabik` CLI subcommands (incl. `--format sarif`, `audit`, `migrate`) and flags |
 | `docs/error-codes.md` | P4 | `verified` | 18 | `5fcd652d529e` | Reference table for diagnostics `E001`–`E012` |
 | `site/index.html` | P4 | `verified` | 558 | `7363752796b7` | Sabik GitHub Pages landing page (`v0.1.2`) with Shared-HIR 4-gap section, ecosystem comparison table, pipeline, showcase & synced benchmarks |
-| `site/docs/index.html` | P4 | `verified` | 302 | `b33450dd82f6` | Searchable Sabik docs portal (`v0.1.2`) with `pip`/`uv`/crates.io/one-liner install, LSP features, `Cmd+K` palette & `E001`–`E012` |
+| `site/docs/index.html` | P4 | `verified` | 304 | `52eb1fb48e6c` | Searchable Sabik docs portal (`v0.1.2`, 17 CLI commands, cross-OS sandbox, rich LSP, `Cmd+K` palette & `E001`–`E012`) |
 | `site/assets/style.css` | P4 | `verified` | 1183 | `f682699796ef` | Dark-first + light developer design system, frosted header, IDE code window chrome, token palette, scroll reveal & command palette |
 | `site/assets/app.js` | P4 | `verified` | 503 | `fefe5d6afbca` | Deterministic single-pass highlighter (`pys`/`py`/`cpp`/`bash`/`json`), showcase tabs, animated bars, `IntersectionObserver` & `Cmd+K` search |
 | `site/assets/favicon.svg` | P4 | `verified` | 17 | `299e6a215ccb` | Crisp geometric `pys` SVG icon |
 | `site/robots.txt` | P4 | `verified` | 4 | `e15e94c1821e` | Search crawler rules + XML sitemap pointer (`xarhang.github.io/sabik`) |
 | `site/sitemap.xml` | P4 | `verified` | 23 | `eee57fc514cd` | XML sitemap (`/` · `/docs/` · `/llms.txt` · `/llms-full.txt`) |
 | `editors/vscode/package.json` | P4 | `verified` | 55 | `547efd0caf23` | VS Code / Cursor `sabik-vscode` (`0.1.2`) `.pys` language, grammar & LSP extension manifest |
-| `editors/vscode/extension.js` | P4 | `verified` | 337 | `1588bc9f5244` | Zero-dependency stdio LSP client connecting VS Code / Cursor to `sabik lsp` (diagnostics, hover, codeAction, definition, completion) |
+| `editors/vscode/extension.js` | P4 | `verified` | 437 | `656a0a541955` | Zero-dependency stdio LSP client (`diagnostics`, rich `hover`, `documentSymbol`, `signatureHelp`, `rename`, `codeAction`, `definition`, `completion`) |
 | `editors/vscode/language-configuration.json` | P4 | `verified` | 28 | `c6b47cb541b5` | Brackets, comments & indentation rules for `.pys` |
 | `editors/vscode/syntaxes/sabik.tmLanguage.json` | P4 | `verified` | 26 | — | TextMate grammar highlighting `interface`, prelude types & decorators (`source.sabik`) |
 | `editors/vscode/README.md` | P4 | `verified` | 14 | `586ea37dc3a5` | Local installation & LSP setup guide for VS Code / Cursor `.pys` extension |
 | `benchmarks/bench.py` | P4 | `verified` | 135 | `c9c2db0e676d` | Reproducible benchmark script (`pys run` vs `python3`) |
 | `benchmarks/bench_compare.py` | P4 | `verified` | 689 | `5f504a78ba5d` | Multi-axis empirical benchmark (`CPython`, `Raw C++20`, `Cython`, `Pydantic`, `Pyright`, `ty`, `mypy`, `Docker`, `x2`/`Pon` slots) |
-| `llms.txt` | P1A | `verified` | 57 | `5b14348b3e7d` | Compact (`4,719` B, `<2,000`-token) CLI & `.pys` syntax reference embedded via `include_str!` |
-| `llms-full.txt` | P4 | `verified` | 224 | `906cfad98417` | Complete single-file AI-agent reference (`sabik docs --llm-full`) |
-| `skills/sabik/SKILL.md` | P4 | `verified` | 126 | `b65df7b92082` | Portable Agent Skill (`npx skills add xarhang/sabik`) for Antigravity, Claude Code, Cursor, Codex & OpenCode |
+| `llms.txt` | P1A | `verified` | 53 | `5dd704b1753c` | Compact (`4,595` B, `<2,000`-token) CLI & `.pys` syntax reference embedded via `include_str!` |
+| `llms-full.txt` | P4 | `verified` | 226 | `0adcebe1cebb` | Complete single-file AI-agent reference (`sabik docs --llm-full`) |
+| `skills/sabik/SKILL.md` | P4 | `verified` | 129 | `00c6c4e3c59e` | Portable Agent Skill (`npx skills add xarhang/sabik`) for Antigravity, Claude Code, Cursor, Codex & OpenCode |
 | `src/main.rs` | P1A | `verified` | 5 | `7bff7dc835bb` | `main() -> ExitCode` (`sabik::cli::run_cli()`) |
 | `src/lib.rs` | P1A–P4 | `verified` | 14 | `169dfba58848` | Public exports + `LLMS_SPEC` + `LLMS_FULL_SPEC` |
-| `src/cli.rs` | P1A–P4 | `verified` | 830 | `8db362c52573` | All 15 `sabik` CLI subcommands (including dir support for `check <dir>` / `emit-py <dir>` and `docs --llm-full`) |
+| `src/cli.rs` | P1A–P4 | `verified` | 1062 | `2695163f37fd` | All 17 `sabik` CLI subcommands (parallel cached `check <dir>`, `--format human|json|sarif`, `audit`, `migrate`, `docs --llm-full`) |
 | `src/source_map.rs` | P1A | `verified` | 138 | `5068d2589b58` | `SourcePos`, `SourceMap` (UTF-8 byte ↔ Unicode char-col & traceback line map) |
-| `src/diagnostics.rs` | P1A | `verified` | 245 | `b77447aa2031` | `ErrorCode` (`E001`..`E012`), `FixPatch`, `CheckReport`, `apply_fix_patches()` |
+| `src/diagnostics.rs` | P1A | `verified` | 366 | `25c248699396` | `ErrorCode` (`E001`..`E012`), `FixPatch`, `CheckReport`, `apply_fix_patches()`, `format_sarif()` (SARIF 2.1.0) |
 | `src/project/mod.rs` | P1A | `verified` | 3 | `e2ab8cffced0` | Project module exports |
 | `src/project/config.rs` | P1A | `verified` | 151 | `6e99f27004d6` | `ProjectConfig`, `sabik.toml` (`pys.toml` fallback), `# sabik: strict` / `# pys: strict` pragma |
-| `src/project/cache_db.rs` | P1A | `verified` | 96 | `38f5b0ed441e` | `sha256_hex()`, `SABIK_CACHE_DIR` / `PYS_CACHE_DIR` / `~/.sabik/cache`, `IncrementalCache` |
+| `src/project/cache_db.rs` | P1A | `verified` | 104 | `7c762417cccb` | `sha256_hex()`, `SABIK_CACHE_DIR` / `~/.sabik/cache`, `IncrementalCache` (cached `diagnostics` + atomic `.tmp`+`rename` save) |
 | `src/project/scaffold.rs` | P1A | `verified` | 73 | `4e04c9546e6c` | `init_project()` (`sabik.toml`, `.vscode/settings.json`, `.mcp.json`, `AGENTS.md`) |
-| `src/frontend/mod.rs` | P1A | `verified` | 111 | `05fb09081105` | `compile_source()` full frontend + HIR + effects + region analysis pipeline |
+| `src/frontend/mod.rs` | P1A | `verified` | 114 | `1fcb97e49fc1` | `compile_source()` full frontend + HIR + effects + region analysis pipeline |
 | `src/frontend/preprocessor.rs` | P1A | `verified` | 131 | `9d0a4cd4fa31` | Lexer-verified 0-byte-shift `preprocess_pys()` |
 | `src/frontend/parser.rs` | P1A | `verified` | 68 | `fe52e0fdfbad` | `parse_module_py314()` (`ruff_python_parser = "=0.0.24"`, `PY314`) |
-| `src/frontend/types.rs` | P1A | `verified` | 725 | `282847ef818f` | `PysType` (`NewType`, `Literal`, `Protocol`, `TypeVar`, `Awaitable`), `MethodKind`, `FunctionSig` (`vararg_ty`/`kwarg_ty`/`method_kind`), `TypeEnv::is_assignable` |
-| `src/frontend/stubs.rs` | P1A | `verified` | 650 | `dc062e544f68` | `StubLoader` (relative imports `level >= 1`, `MethodKind`/`@property`, vararg/kwarg extraction, cycle-safe cross-module resolution) |
-| `src/frontend/type_checker.rs` | P1A | `verified` | 3199 | `ab11a3f49b2f` | `check_and_build_hir()` (`@property`/`@classmethod`/`@staticmethod`, `*args`/`**kwargs`, `SetComp`/`DictComp`/generator, `with`/`try`, aliases/`NewType`/`Enum`) |
+| `src/frontend/types.rs` | P1A | `verified` | 740 | `1df7e74ed36f` | `PysType` (`VarTuple`, `NewType`, `Literal`, `Protocol`, `TypeVar`, `Awaitable`), `MethodKind`, `FunctionSig`, `TypeEnv::is_assignable` |
+| `src/frontend/stdlib_stubs.rs` | P4 | `verified` | 706 | `9514f86b39f3` | Bundled stubs for 15 stdlib modules (`json`, `math`, `os`, `os.path`, `pathlib`, `re`, `time`, `datetime`, `hashlib`, `sys`, `collections`, `itertools`, `functools`, `asyncio`, `random`) |
+| `src/frontend/narrowing.rs` | P4 | `verified` | 142 | `a52c882a442b` | Flow-sensitive narrowing (`is None`/`is not None`, `isinstance`, `not`, `and`, `or`, `assert`) |
+| `src/frontend/match_check.rs` | P4 | `verified` | 348 | `0ee21eec9cce` | `match`/`case` pattern binding, narrowing & `Enum`/`Literal` exhaustiveness |
+| `src/frontend/stubs.rs` | P1A | `verified` | 705 | `c1f9e71771d1` | `StubLoader` (relative imports, bundled stdlib fallback, `function_effects` scanning, cycle-safe cross-module resolution) |
+| `src/frontend/type_checker.rs` | P1A | `verified` | 3565 | `98c6119c8602` | `check_and_build_hir()` (`Final`, definite-return, `match_check`, `narrowing`, `tuple[T, ...]`, strict `Callable`, unpacking, stdlib stubs, classes/`with`/`try`) |
 | `src/ir/mod.rs` | P1A | `verified` | 4 | `6202827b8bec` | IR module exports |
-| `src/ir/hir.rs` | P1A | `verified` | 100 | `5907d2859947` | `HirModule`, `HirImport` (`level`), `ModuleHashes`, `CallTrust`, `HirFunction`, `InlineShapeSpan` |
-| `src/ir/effects.rs` | P1A | `verified` | 502 | `9c172e4f57e1` | `EffectKind`, `analyze_effects()` (transitive `@pure`/`@allow` `E011`) |
-| `src/ir/analysis.rs` | P1A | `verified` | 470 | `e3dc4fdecca2` | `ExecTier`, `analyze_hir_regions()`, `E012` `par_range` (nested loops, 1D `out[i]`, 2D row-disjoint `out[i * cols + j]`) |
+| `src/ir/hir.rs` | P1A | `verified` | 102 | `c518ab44565d` | `HirModule`, `HirImport`, `imported_fn_effects`, `ModuleHashes`, `CallTrust`, `HirFunction`, `InlineShapeSpan` |
+| `src/ir/effects.rs` | P1A | `verified` | 698 | `12f5ad01b2bd` | `EffectKind`, `scan_stmts_for_effects`, `analyze_effects()` (zero-bypass `Match`/`Assert`/`Raise`/nested/comp/`Lambda`/f-strings, local aliases, cross-module effects) |
+| `src/ir/analysis.rs` | P1A | `verified` | 831 | `3039a4061ca2` | `ExecTier`, `collect_mutated_buffer_names`, `analyze_hir_regions()`, zero-bypass `E012` `par_range` (`While`/`Match`/`With`/`Try`, `outer_vars`, helper buffer mutation) |
 | `src/ir/explain.rs` | P1A | `verified` | 77 | `6e589ad3bf97` | `ExplainReport`, `build_explain_report()`, human & JSON formatters |
 | `src/backend_py/mod.rs` | P1A–P4 | `verified` | 3 | `a397c8e38cee` | Python backend exports |
 | `src/backend_py/transformer.rs` | P1A | `verified` | 559 | `2e6e4fe95b78` | `emit_runtime_python()` (zero-cost erasure, PEP 649 `TypedDict`, `NewType`/`Literal` schema, auto-import `Enum`/`StrEnum`/`IntEnum`/`NewType`) |
 | `src/backend_py/emitter_py.rs` | P1A | `verified` | 61 | `0a216a2c6d53` | `emit_distributable_py_and_pyi()` (`pys emit-py`) |
-| `src/backend_py/formatter.rs` | P4 | `verified` | 51 | `7194458359b3` | `format_pys_source()` (`pys fmt`) |
+| `src/backend_py/formatter.rs` | P4 | `verified` | 311 | `6e8195784da6` | `format_pys_source()` (scanner-aware, idempotent 4-space formatter preserving slices/strings/comments/PEP 8 blank lines) |
 | `src/ai/mod.rs` | P1B | `verified` | 4 | `fed6e839dce2` | AI-Native module exports |
 | `src/ai/context_slicer.rs` | P1B | `verified` | 203 | `9a0fbed2a8bf` | `slice_symbol_context()` (`.py` & `.pys` AST slice + blast radius) |
 | `src/ai/schema_gen.rs` | P1B | `verified` | 157 | `04fff852abee` | `synthesize_module_schemas()` (`mcp`, `openai`, `gemini`) |
-| `src/ai/fuzzer.rs` | P1B | `verified` | 191 | `0a37c48c1b26` | `run_type_directed_fuzzer()` (`pys test --fuzz`) |
-| `src/ai/mcp_server.rs` | P1B | `verified` | 248 | `e6cfb40380a1` | `handle_mcp_request()` (`sabik-mcp`, `sabik_*` tools), `run_mcp_stdio_server()` |
+| `src/ai/fuzzer.rs` | P1B | `verified` | 273 | `a1ddcc45921e` | `run_type_directed_fuzzer()` (`Literal`/`NewType`/`VarTuple` boundaries + differential C++20-vs-CPython parity) |
+| `src/ai/mcp_server.rs` | P1B | `verified` | 336 | `81014c6bf05b` | `handle_mcp_request()` (`sabik-mcp`, 6 `sabik_*` tools incl. `sabik_check_virtual_batch`), `run_mcp_stdio_server()` |
 | `src/codegen/mod.rs` | P2–P4 | `verified` | 5 | `5a135dab3351` | Codegen module exports |
-| `src/codegen/abi.rs` | P2 | `verified` | 264 | `baec0de04c58` | `NativeType`, `NativeParam` (`mutates`), ASan/UBSan-clean `CPP_PREAMBLE` (incl. `pys_math_*`, `pys_min_*`, `pys_max_*`) |
-| `src/codegen/cpp_gen.rs` | P2 | `verified` | 1785 | `fb422f03d3a2` | `generate_cpp_regions()` (hoisted `__SIZEOF_INT128__`, `math.*`, `min`/`max`, `ParReduction` `Add`/`Min`/`Max`, helper structs/buffers & struct returns) |
-| `src/codegen/compiler.rs` | P2 | `verified` | 218 | `1e9e7a2d1b9c` | `detect_cxx()` (`SABIK_NO_CXX`/`PYS_NO_CXX`), `compile_or_load_region()`, `compile_regions_parallel()` |
-| `src/codegen/bridge.rs` | P2 | `verified` | 340 | `be23a330e84c` | `build_native_bridge()` (by-value struct returns, `__name__`/`__doc__` preservation, `winmode=0` + safe `OSError` fallback), `merge_native_bridge_into_python()` |
+| `src/codegen/abi.rs` | P2 | `verified` | 280 | `ee15ba8783ea` | `NativeType`, `NativeParam`, ASan/UBSan-clean `CPP_PREAMBLE` (incl. `pys_math_asin`/`acos`/`atan`/`atan2`/`isnan`/`isinf`/`isfinite`, `min`/`max`) |
+| `src/codegen/cpp_gen.rs` | P2 | `verified` | 2022 | `d70e19d74310` | `generate_cpp_regions()` (`break`/`continue`, ternary, chained cmp, `for x in arr:`, extended `math.*`, `METH_FASTCALL` shim, `ParReduction`, helper/struct returns) |
+| `src/codegen/compiler.rs` | P2 | `verified` | 267 | `9448dd1aea4d` | `detect_cxx()`, `detect_python_include_dir()` (`SABIK_NO_CAPI=1`), cache `v9` + `capi`/`nocapi`, `compile_or_load_region()`, `compile_regions_parallel()` |
+| `src/codegen/bridge.rs` | P2 | `verified` | 360 | `01f0214eaf05` | `build_native_bridge()` (`METH_FASTCALL` spec_from_file_location fast-path + `ctypes.CDLL` fallback, struct returns, `__name__`/`__doc__`), `merge_native_bridge_into_python()` |
 | `src/codegen/bundler.rs` | P4 | `verified` | 388 | `4830acd28fda` | `build_standalone()` (portable SIMD, atomic `~/.sabik/runtime/sabik_lib_<sha>.<ext>`, recursive multi-file `.pys` `sys.meta_path` bundler) |
 | `src/runtime/mod.rs` | P1A–P4 | `verified` | 6 | `d5d6dc82b8f8` | Runtime module exports (`#[cfg(feature = "embedded")] native_stdlib`) |
 | `src/runtime/executor.rs` | P1A–P2 | `verified` | 498 | `2aafb3e8e6dd` | `execute_file()` (package-aware relative import `.pys` staging, `compile_regions_parallel`, `PYTHONUTF8=1`), `run_test_suite()`, `remap_traceback()` |
-| `src/runtime/sandbox.rs` | P1B | `verified` | 523 | `41eb08db9ef9` | `execute_in_sandbox()` (`SBX_NONCE`, non-`/usr` Python `<prefix>/lib` + `LD_LIBRARY_PATH` Landlock support, Seccomp-BPF, `RLIMIT_*`, `128+sig` exit) |
+| `src/runtime/sandbox.rs` | P1B | `verified` | 641 | `4009b3d27b71` | `execute_in_sandbox()` (Linux Landlock/Seccomp-BPF, macOS Seatbelt `sandbox-exec`, Windows timeout watchdog exit `124`, enhanced audit hook) |
 | `src/runtime/embedded_py.rs` | P3 | `verified` | 196 | `ca65903b7913` | `execute_embedded()` (`#[cfg(feature = "embedded")]` `PyO3 0.30.1` + clean opt-out error when disabled) |
 | `src/runtime/native_stdlib.rs` | P3 | `verified` | 191 | `3b9a991c1dd0` | `#[pymodule] pys_native` (single-pass `PyJsonSeed` `json_loads`, `sha256_hex_py`, `read_text`, parallel `compile_pys_module`) |
 | `src/runtime/pkg_manager.rs` | P4 | `verified` | 85 | `bf7f23eb5b51` | `add_packages()` (cross-platform `uv` / `pip` `.venv` delegation) |
 | `src/lsp/mod.rs` | P4 | `verified` | 1 | `faae9312adfb` | LSP module exports |
-| `src/lsp/server.rs` | P4 | `verified` | 956 | `568785c92d0f` | `handle_lsp_message()` (`sabik-lsp`, percent-decoded POSIX/Windows URIs, `did*`, `hover`, `codeAction`, `definition`, `completion`) |
+| `src/lsp/server.rs` | P4 | `verified` | 1411 | `b927092f7de5` | `handle_lsp_message()` (`sabik-lsp`, percent-decoded URIs, rich `hover`, `documentSymbol`, `signatureHelp`, `prepareRename`/`rename`, `codeAction`, `definition`, `completion`) |
 | `examples/valid.pys` | P1A | `verified` | 43 | `3627056e0420` | `interface`, `{k: T}`, PEP 701, Lao UTF-8, `f64_array`, `parse_json`, `schema_of` |
 | `examples/type_error.pys` | P1A | `verified` | 26 | `da86e2ca77a0` | Exercises `E001`, `E002`, `E003`, `E004`, `E007`, `E011` + `FixPatch` |
 | `examples/legacy.py` | P1A | `verified` | 14 | `e200db31d375` | Standard dynamic `.py` + native-eligible typed loop |
@@ -181,8 +184,8 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `examples/ai_order_pipeline/pipeline/scoring.pys` | P4 | `verified` | 22 | `5012c5ccf5f8` | Relative import + `@pure` C++20 `math.*` + nested `par_range` disjoint `out[i]` write |
 | `examples/ai_order_pipeline/main.pys` | P4 | `verified` | 24 | `055f7ce6f0b5` | End-to-end `parse_json[Order]` → native scorer → `schema_of[Order]()` demo |
 | `tests/phase1a_core.rs` | P1A | `verified` | 289 | `c377119c56c3` | 10 end-to-end Phase 1A tests (including `isinstance` narrowing, `async`/`await`, cross-platform `python`) |
-| `tests/phase1b_ai_sandbox.rs` | P1B | `verified` | 184 | `ea05fba3c151` | 5 end-to-end Phase 1B AI & Landlock+Seccomp sandbox tests |
-| `tests/phase2_codegen.rs` | P2 | `verified` | 335 | `d0f316934dec` | 7 end-to-end Phase 2 tests (bit-exact math, traps, cache, multi-core `par_range`, `static inline`, `list[Interface]`, hoisted range proof + BigInt overflow) |
+| `tests/phase1b_ai_sandbox.rs` | P1B | `verified` | 196 | `291ad1d7b592` | 5 end-to-end Phase 1B AI (incl. 6 MCP tools) & Landlock+Seccomp sandbox tests |
+| `tests/phase2_codegen.rs` | P2 | `verified` | 339 | `bb9887934d1e` | 7 end-to-end Phase 2 tests (bit-exact math, traps, cache w/ `CXX_ENV_LOCK`, multi-core `par_range`, `static inline`, `list[Interface]`, hoisted range proof) |
 | `tests/phase3_runtime.rs` | P3 | `verified` | 52 | `8b8e36064cdb` | 2 end-to-end Phase 3 embedded `PyO3`, multi-file `.pys` & `pys_native.json_loads` auto-routing tests |
 | `tests/phase4_tooling.rs` | P4 | `verified` | 162 | `8cc2fdb313fe` | 4 end-to-end Phase 4 `fmt`, self-contained portable `build`, `lsp` hover & incremental `sig_sha256` workspace tests |
 | `tests/comprehensive_frontend_cli.rs` | P4 | `verified` | 391 | `453ab56cf6ad` | 14 end-to-end frontend (`E001`–`E012`, both pragmas, narrowing, `async`, Unicode) & CLI (`--stdin`, `--fix`, `emit-py`, `init`, `fmt`, `schema`, `context`, `docs --llm-full`) tests |
@@ -194,6 +197,8 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `tests/multi_file_and_types.rs` | P4 | `verified` | 287 | `dafa30b56eed` | 5 integration tests: `@dataclass` constructor/methods/inheritance, `Protocol` structural checks, `Literal` static/`E009`/JSON Schema `enum`, PEP 695 & `TypeVar` unification, multi-file `.pys` check/run/emit-py |
 | `tests/phase2_v02_upgrades.rs` | P4 | `verified` | 374 | `214b6f09befa` | 7 Phase 2 upgrade tests: relative imports, `type Alias`/`NewType`/`StrEnum`/`IntEnum`, strict kwargs, built-in/`math` types, C++20 `math.*` parity/traps, nested `par_range` disjoint vs racy `E012`, `ai_order_pipeline` |
 | `tests/phase3_upgrades.rs` | P4 | `verified` | 551 | `75d6b30ed134` | 4 Phase 3 tests: standalone multi-file bundler + atomic extract, LSP URI/codeAction/definition/completion, `@property`/`@classmethod`/`@staticmethod`/`with`/`try`/`*args`/`**kwargs`/`SetComp`, C++20 `min`/`max`/parallel reductions/2D `out[i*cols+j]`/struct returns |
+| `tests/phase4_core_soundness.rs` | P4 | `verified` | 441 | `c05785952d46` | 8 Layer 1–3 soundness & C++20 tests: `Final`/definite-return, stdlib stubs, `assert`/compound narrowing, `match` exhaustiveness, `VarTuple`/`Callable`/unpacking, zero-bypass `effects`/`par_range`, C++20 `break`/`continue`/ternary/chained cmp/`for x in arr:`/extended `math.*` |
+| `tests/phase4_tooling_sandbox.rs` | P4 | `verified` | 300 | `bb03818249c5` | 6 Layer 4–5 tooling tests: SARIF/cache roundtrip, parallel `check --format sarif`/`audit`/`migrate`, MCP batch, differential fuzzer, rich LSP (`hover`/`documentSymbol`/`signatureHelp`/`rename`), idempotent `fmt` |
 
 ---
 
@@ -240,3 +245,4 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `2026-12-19 17:58` | `P4-RELEASE-V0.1.2` | Bumped `0.1.1` → `0.1.2` across `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, `editors/vscode/*`, `README.md`, `site/*`, `CHANGELOG.md`, `PROJECT_INDEX.md`; tagged `v0.1.2` | Released `v0.1.2` with lowercase `xarhang/sabik` Pages/PyPI metadata and verified lowercase Trusted Publisher end-to-end. | `14/14` Release/CI/Pages jobs green; PyPI `0.1.2` live (`HTTP 200`, 3 wheels + sdist). |
 | `2026-12-19 18:13` | `P4-PHASE1-2-UPGRADES` | Updated `release.yml` (Linux `aarch64`), `hir.rs`, `stubs.rs`, `types.rs`, `type_checker.rs`, `transformer.rs`, `abi.rs`, `cpp_gen.rs`, `bridge.rs`, `analysis.rs`, `executor.rs`, docs/site/`llms*`/skill, `CHANGELOG.md`, `PROJECT_INDEX.md`; created `examples/ai_order_pipeline/*`, `tests/phase2_v02_upgrades.rs` | Completed Phase 1–2 upgrades while keeping `version = "0.1.2"` & no tag: live `pip install sabik==0.1.2` smoke test, Linux `aarch64` wheel/binary, relative imports, `type Alias`/`NewType`/`Enum`/`StrEnum`/`IntEnum`, strict kwargs, built-in/`math` types, C++20 `math.*` + traps, nested `par_range` disjoint writes, wrapper `__name__`/`__doc__`, and `ai_order_pipeline` demo. | `cargo test`: **100/100 passed**; dual-mode `clippy -D warnings`: **0**; `llms.txt` (`4,677` B); live `pip` smoke OK. |
 | `2026-12-19 18:53` | `P4-ALL-TRACKS` | Updated `bundler.rs`, `lsp/server.rs`, `editors/vscode/extension.js`, `types.rs`, `stubs.rs`, `type_checker.rs`, `abi.rs`, `cpp_gen.rs`, `bridge.rs`, `analysis.rs`, `README.md`, `site/docs/index.html`, `docs/language-guide.md`, `llms.txt`, `llms-full.txt`, `skills/sabik/SKILL.md`, `CHANGELOG.md`, `PROJECT_INDEX.md`; created `tests/phase3_upgrades.rs` | Published `sabik 0.1.2` on crates.io (name reserved), then completed all 3 engineering tracks on `main` (kept `version = "0.1.2"`, no release tag): atomic multi-file bundler, LSP URI fix + Quick Fix/Definition/Completion, `@property`/`@classmethod`/`@staticmethod`/`*args`/`**kwargs`/`with`/`try`/`SetComp`/`DictComp`/`Generator`, C++20 `min`/`max`, parallel `min`/`max` & `@fast_math` float `+=` reductions, 2D `out[i * cols + j]`, and helper/top-level `interface` struct returns. | `cargo test` (default): **104/104 passed**; `--no-default-features`: **passed**; dual-mode `clippy -D warnings`: **0**; `fmt --check`: **clean**; `llms.txt` (`4,719` B); zero host paths. |
+| `2026-12-19 19:50` | `P4-CORE-FORTIFY` | Commit 1 (`0cc7861`): `stdlib_stubs.rs`, `narrowing.rs`, `match_check.rs`, `types.rs`, `stubs.rs`, `hir.rs`, `effects.rs`, `analysis.rs`, `type_checker.rs`, `cpp_gen.rs`, `phase4_core_soundness.rs`. Commit 2: `abi.rs`, `cpp_gen.rs`, `compiler.rs`, `bridge.rs`, `cache_db.rs`, `diagnostics.rs`, `cli.rs`, `mcp_server.rs`, `fuzzer.rs`, `sandbox.rs`, `lsp/server.rs`, `extension.js`, `formatter.rs`, `ci.yml`, `phase1b_ai_sandbox.rs`, `phase2_codegen.rs`, `phase4_tooling_sandbox.rs`, docs/`site`/`llms*`/`SKILL.md`/`CHANGELOG.md`/`PROJECT_INDEX.md` | Executed full 6-layer Core Fortification Plan (kept `version = "0.1.2"`, no release tag): Layer 1–2 soundness (`Final`, definite-return, narrowing, exhaustive `match`, 15-module stdlib stubs, zero-bypass `E011`/`E012`); Layer 3 C++20 control flow/extended `math.*`/optional `METH_FASTCALL`; Layer 4 cached parallel `check`, SARIF 2.1.0, `audit`, `migrate`, MCP batch, differential fuzzer; Layer 5 macOS Seatbelt + Windows timeout/audit hook, rich LSP, idempotent scanner-aware `fmt`; Layer 6 tests, Windows CI `shell: bash`, and `CXX_ENV_LOCK` race fix. | `cargo test` (default): **119/119 passed**; `--no-default-features`: **116/116 passed**; dual-mode `clippy -D warnings`: **0**; `fmt --check`: **clean**; `llms.txt` (`4,595` B); zero host paths. |

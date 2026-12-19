@@ -35,16 +35,16 @@ In practice, Sabik does not try to replace `uv`, `PyTorch`, or `FastAPI`, nor do
 
 ## What it does
 
-- **Static checking for `.pys` and `.py` (`sabik check`):** Uses `ruff_python_parser` (`Python 3.14` target) to check annotations, variable reassignment, structural `interface` / inline object shapes, `Literal[...]` values, `Generic` / `TypeVar` / PEP 695 `def f[T]` functions, PEP 695 `type Alias = ...`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, `Protocol` structural conformance, `@dataclass` constructors/inheritance, class methods, strict keyword arguments (`E006`), built-in container/`str`/`math` return types, `None` and `isinstance()` union narrowing, and `async def`/`await` types. Supports checking directories (`sabik check <dir>`) and relative/cross-module local `.pys` stubs. Outputs human-readable diagnostics or JSON (`--json`) with optional in-place fixes (`--fix`) and in-memory checking (`--stdin --as <path>`).
-- **Selective C++20 compilation for numeric loops (`sabik run`):** Pure functions containing numeric loops, contiguous typed arrays (`i64_array`, `f64_array`, `memoryview`, NumPy buffers), scalar `interface` or `list[Interface]` parameters, `math.*` calls (`sqrt`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `fabs`, `floor`, `ceil`, `pow`, `hypot`), nested loops, or `par_range` loops (including disjoint `out[i] = ...` writes) are compiled to C++20 shared libraries (`g++` / `clang++` / `zig c++`) and cached per function region under `~/.sabik/cache/`. Dynamic Python code and non-loop functions continue running normally on CPython.
+- **Static checking for `.pys` and `.py` (`sabik check`):** Uses `ruff_python_parser` (`Python 3.14` target) to check annotations, variable reassignment, `Final[T]` immutability, definite-return paths, structural `interface` / inline object shapes, `Literal[...]` values, `Generic` / `TypeVar` / PEP 695 `def f[T]` functions, PEP 695 `type Alias = ...`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, `Protocol` structural conformance, `@dataclass` constructors/inheritance, class methods, `tuple[T, ...]`, strict `Callable[[A, B], R]`, dict/list/tuple/starred unpacking, strict keyword arguments (`E006`), built-in & bundled 15-module stdlib stubs (`json`, `math`, `os`, `pathlib`, `re`, `time`, `datetime`, `hashlib`, `sys`, `collections`, `itertools`, `functools`, `asyncio`, `random`), flow-sensitive `None`/`isinstance()`/`assert`/compound narrowing, `match`/`case` narrowing & exhaustiveness, and `async def`/`await` types. Supports parallel incremental directory checks (`sabik check <dir>`), relative/cross-module local `.pys` stubs, human/JSON/SARIF 2.1.0 output (`--format human|json|sarif`), in-place fixes (`--fix`), and in-memory checking (`--stdin --as <path>`).
+- **Selective C++20 compilation for numeric loops (`sabik run`):** Pure functions containing numeric loops (`break`/`continue`, ternary `a if c else b`, single-eval chained comparisons, direct `for x in arr:`), contiguous typed arrays (`i64_array`, `f64_array`, `memoryview`, NumPy buffers), scalar `interface` or `list[Interface]` parameters, extended `math.*` calls (`sqrt`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `fabs`, `floor`, `ceil`, `pow`, `hypot`, `isnan`, `isinf`, `isfinite`), nested loops, or `par_range` loops (including disjoint `out[i] = ...` and 2D `out[i * cols + j]` writes) are compiled to C++20 shared libraries (`g++` / `clang++` / `zig c++`) and cached per function region under `~/.sabik/cache/`. Scalar-only functions automatically attempt CPython C-API `METH_FASTCALL` bindings when `Python.h` is present (transparently falling back to `ctypes.CDLL`; set `SABIK_NO_CAPI=1` to disable). Dynamic Python code and non-loop functions continue running normally on CPython.
 - **Python-compatible math semantics in compiled loops:**
   - Uses `-ffp-contract=off` by default so floating-point arithmetic matches CPython IEEE-754 rounding (`0.1 * 10 + -1 == 0.0`).
   - Matches Python negative floor division and modulo (`-7 // 2 == -4`, `-7 % 2 == 1`) and ties-to-even `round(2.5) == 2`.
   - Checks `int64` arithmetic with `__builtin_*_overflow` and falls back to Python's arbitrary-precision `int` on overflow (including `INT64_MIN // -1` and large left shifts).
   - Translates division by zero, out-of-bounds indexing, and negative bit-shifts into standard Python `ZeroDivisionError`, `IndexError`, and `ValueError` exceptions instead of crashing.
 - **Boundary validation & schema generation:** Statically verified internal `.pys` calls skip redundant runtime type wrappers; untrusted entrypoints and `parse_json[User](raw)` validate against flat AOT-specialized compile-time schema tables (`Literal` emits JSON Schema `"enum"`, and `--embedded` mode streams via Rust `serde_json` / `pys_native.json_loads`). `sabik schema` exports JSON Schema definitions for `mcp`, `openai`, and `gemini` tool/structured-output formats.
-- **Static capability annotations & Linux sandbox:** Functions marked `@pure` or `@allow("fs_read")` are checked transitively across the call graph (`E011`). On Linux, `sabik run --sandbox` executes code in an isolated child process with scrubbed environment variables, POSIX `rlimit` caps, Landlock filesystem/TCP rules, Seccomp-BPF socket filtering (blocking UDP/TCP/UNIX sockets when `--allow-net` is omitted), and a `ctypes`/`cffi` import audit hook.
-- **Editor & coding-agent tooling:** Includes a stdio LSP server (`sabik lsp`), a stdio MCP server (`sabik mcp`), AST/signature context slicing (`sabik context <file:symbol>`), code inspection (`sabik inspect --target py|cpp`), type-directed boundary fuzzing (`sabik test --fuzz`), a formatter (`sabik fmt`), and a standalone bundler (`sabik build`).
+- **Static capability annotations & cross-OS sandbox:** Functions marked `@pure` or `@allow("fs_read")` are checked transitively across the call graph (`E011`), including local callable alias tracking and cross-module effects. On Linux, `sabik run --sandbox` isolates code with scrubbed env, POSIX `rlimit`, Landlock filesystem/TCP rules, Seccomp-BPF socket filtering, and an audit hook. On macOS, it applies Seatbelt (`sandbox-exec`) profiles alongside env scrubbing and audit hooks; on Windows, it applies a wall-clock timeout kill watchdog (exit `124`), env scrubbing, and audit hooks (blocking `socket.*`/`urllib.Request` when `--allow-net` is omitted and writes outside allowed directories).
+- **Editor & coding-agent tooling:** Includes a stdio LSP server (`sabik lsp` with rich `hover`, `documentSymbol`, `signatureHelp`, `prepareRename`/`rename`, `codeAction`, `definition`, `completion`), a stdio MCP server (`sabik mcp` including `sabik_check_virtual_batch`), static capability auditing (`sabik audit`), gradual migration (`sabik migrate`), AST/signature context slicing (`sabik context <file:symbol>`), code inspection (`sabik inspect --target py|cpp`), differential type-directed fuzzing (`sabik test --fuzz`), an idempotent scanner-aware formatter (`sabik fmt`), and a standalone bundler (`sabik build`).
 
 ---
 
@@ -102,10 +102,14 @@ npx skills add xarhang/sabik
 Common commands:
 
 ```bash
-# Type-check a file or directory
+# Type-check a file or directory (human, JSON, or SARIF 2.1.0)
 ./target/release/sabik check examples/valid.pys --json
-./target/release/sabik check examples/multi_file_app
+./target/release/sabik check examples/multi_file_app --format sarif
 ./target/release/sabik check examples/type_error.pys --json
+
+# Audit static capabilities & migrate .py toward strict .pys
+./target/release/sabik audit examples/multi_file_app --json
+./target/release/sabik migrate examples/legacy.py --json
 
 # Run .pys (including multi-file local .pys imports with C++20 acceleration) or standard .py files
 ./target/release/sabik run examples/valid.pys
@@ -142,7 +146,7 @@ Common commands:
 
 ## Current Limitations (`v0.1.2`)
 
-- **Sandbox platform support:** Kernel Landlock and Seccomp-BPF enforcement is Linux-only (`x86_64` and `aarch64`). On other platforms, only environment scrubbing and Python audit hooks apply.
+- **Sandbox platform support:** Kernel Landlock and Seccomp-BPF enforcement is Linux-only (`x86_64` and `aarch64`). macOS applies Seatbelt (`sandbox-exec`) profiles alongside env scrubbing and Python audit hooks; Windows applies a wall-clock timeout watchdog (exit `124`), env scrubbing, and Python audit hooks.
 - **Package management:** `sabik add` delegates to `uv` or `python3 -m pip` inside `.venv` rather than implementing a separate dependency resolver.
 - **Dynamic Python constructs:** Functions using `eval()`, runtime reflection, or arbitrary untyped objects fall back to CPython (`1x` speed) while keeping full compatibility.
 

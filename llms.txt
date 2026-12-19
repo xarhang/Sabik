@@ -25,12 +25,10 @@ Sabik (`sabik`) is a strict static type checker and hybrid C++20 hot-loop compil
    ```
    For JSON keys matching Python keywords, use string keys: `{"from": str, "class": str}`.
 4. **Strict Checking & Narrowing:**
-   - Function parameters require annotations (`E003`); missing annotations have `--fix` patches.
-   - Reassigning a variable to an incompatible type emits `E002`.
-   - `T | None` and unions narrow cleanly inside `if x is not None:`, `if x is None: return ...`, and `if isinstance(x, T):`.
-   - Supports `Literal[...]`, `type Alias = ...`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, `TypeVar`/`Generic`/`def f[T]`, `Protocol`, `@dataclass`, `@property`/`@classmethod`/`@staticmethod`, `*args: T`/`**kwargs: V`, `with`/`except`, `SetComp`/`DictComp`, strict kwargs (`E006`), and built-in/`math` types.
-   - `async def` returns `Awaitable[T]`; `await x` verifies awaitability and unwraps `T`.
-   - Local `.pys` packages support relative imports (`from .m import X`) and auto-stage C++20 bridges under `sabik run main.pys`.
+   - Function params require annotations (`E003`, `--fix` patches); `Final`/mismatch reassignment emits `E002`; definite-return enforced.
+   - Narrowing: `is None`/`is not None`, `isinstance`, `not`/`and`/`or`, `assert`, `match`/`case` (with `Enum`/`Literal` exhaustiveness).
+   - Supports `Literal`, `type Alias`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, `Generic`/`def f[T]`, `Protocol`, `@dataclass`, `tuple[T,...]`, strict `Callable`, unpacking, `@property`/`@classmethod`/`@staticmethod`, `*args`/`**kwargs`, `with`/`except`, `SetComp`/`DictComp`, strict kwargs (`E006`), and 15 bundled stdlib stubs.
+   - `async def` returns `Awaitable[T]`; `await x` unwraps `T`. Local `.pys` pkgs support relative imports & auto-stage C++20 bridges.
 5. **Typed Buffers & Boundary Parsing:**
    - `i64_array([...])`, `f64_array([...])`, and 64-bit C-contiguous `memoryview` / NumPy buffers pass zero-copy to native C++20 loops.
    - `parse_json[T](raw)` validates `interface`, `dict[K, V]`, `list[T]`, `T | None`, and primitives (`E009` on mismatch; uses Rust `serde_json` under `--embedded`).
@@ -39,18 +37,16 @@ Sabik (`sabik`) is a strict static type checker and hybrid C++20 hot-loop compil
    - `@pure` rejects transitive side effects (`fs_read`, `fs_write`, `net`, `env`, `subprocess`, `ffi_ctypes`, `dynamic_exec`) (`E011`).
    - `@allow("fs_read")` limits transitive effects to the declared capabilities (`E011`).
    - `for i in par_range(n):` allows loop-local nested loops, `out[i]`, 2D `out[i * cols + j]`, `min`/`max` & `@fast_math` float `+=` reductions; rejects races & `out[j]` (`E012`).
-   - Native C++20 lowers `math.*`, `min`/`max`, and helpers/returns with scalar `interface` structs & buffers.
+   - C++20 lowers `break`/`continue`, ternary, chained cmp, `for x in arr:`, extended `math.*`, `min`/`max`, and struct/buffer helpers (`METH_FASTCALL` fast-path if `Python.h` found).
 
 ## CLI Commands
 - `sabik docs [--llm | --llm-full]` — print concise or complete AI-readable docs.
-- `sabik check <file|dir> [--json] [--fix] [--stdin --as <path>] [--strict]` — static check / JSON diagnostics / auto-fix / stdin virtual check.
-- `sabik run <file> [--strict] [--embedded] [--sandbox --allow-read=... --allow-net]` — hybrid C++20 + CPython runner (auto-stages multi-file local `.pys` deps, optional embedded PyO3 or Linux sandbox).
-- `sabik test [path] [--json] [--fuzz]` — type-check and run `test_*.pys` / `test_*.py`, or run edge-case fuzzer.
-- `sabik explain <file> [--json]` — show execution tiers, inferred effects, and fallback reasons.
-- `sabik inspect <file> --target py|cpp` — print generated Python or C++20 code.
-- `sabik context <file[:symbol]> [--json]` — extract AST symbol slice, dependency signatures, and caller blast radius.
-- `sabik schema <file> --target mcp|openai|gemini` — emit JSON Schemas.
-- `sabik emit-py <file|dir> [--out-dir <dir>]` — export standalone `.py` and `.pyi`.
+- `sabik check <file|dir> [--format human|json|sarif] [--fix] [--stdin --as <path>] [--strict]` — parallel cached check / SARIF / auto-fix.
+- `sabik run <file> [--strict] [--embedded] [--sandbox --allow-read=... --allow-net]` — hybrid C++20 + CPython runner (Linux Landlock/Seccomp, macOS Seatbelt, Windows timeout/audit).
+- `sabik audit <file|dir> [--json]` / `sabik migrate <file|dir> [--write] [--json]` — capability audit & `.py`→`.pys` migration.
+- `sabik test [path] [--json] [--fuzz]` — contract tests & differential C++20-vs-CPython fuzzer.
+- `sabik explain <file> [--json]` / `sabik inspect <file> --target py|cpp` — tiers, effects & generated code.
+- `sabik context <file[:symbol]> [--json]` / `sabik schema <file> --target mcp|openai|gemini` / `sabik emit-py <file|dir> [--out-dir <dir>]`.
 - `sabik fmt <file> [--check]` / `sabik add <pkg...>` / `sabik build <file> -o <out>` / `sabik init [dir]` / `sabik mcp` / `sabik lsp`.
 
 ## Error Codes

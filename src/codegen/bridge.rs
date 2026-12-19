@@ -264,18 +264,19 @@ def _pys_buf_ptr(obj, slice_cls, expected_kind, writable):
         }
         call_args.push("_pys_ct.byref(_trap)".to_string());
 
+        let file_disp_esc = file_display.replace('\\', "\\\\").replace('"', "\\\"");
         out.push_str(&format!("        _res = _cfn({})\n", call_args.join(", ")));
         out.push_str(&format!(
             "        if _trap.status == 1: return _fb({all_params})\n"
         ));
         out.push_str(&format!(
-            "        if _trap.status == 2: raise ZeroDivisionError(f\"division by zero at {file_display}:{{_trap.pys_line}}:{{_trap.pys_col}}\")\n"
+            "        if _trap.status == 2: raise ZeroDivisionError(f\"division by zero at {file_disp_esc}:{{_trap.pys_line}}:{{_trap.pys_col}}\")\n"
         ));
         out.push_str(&format!(
-            "        if _trap.status == 3: raise IndexError(f\"index out of range at {file_display}:{{_trap.pys_line}}:{{_trap.pys_col}}\")\n"
+            "        if _trap.status == 3: raise IndexError(f\"index out of range at {file_disp_esc}:{{_trap.pys_line}}:{{_trap.pys_col}}\")\n"
         ));
         out.push_str(&format!(
-            "        if _trap.status == 4: raise ValueError(f\"invalid value at {file_display}:{{_trap.pys_line}}:{{_trap.pys_col}}\")\n"
+            "        if _trap.status == 4: raise ValueError(f\"invalid value at {file_disp_esc}:{{_trap.pys_line}}:{{_trap.pys_col}}\")\n"
         ));
         if let NativeType::Struct(sh) | NativeType::StructVal(sh) = &spec.ret {
             let entries: Vec<String> = sh

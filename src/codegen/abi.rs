@@ -85,7 +85,7 @@ struct PysSliceF64 {
 };
 }
 
-static inline void pys_set_trap(PysTrapInfo* trap, int32_t st, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline void pys_set_trap(PysTrapInfo* trap, int32_t st, uint32_t line, uint32_t col) {
     if (trap->status == PYS_OK) {
         trap->status = st;
         trap->pys_line = line;
@@ -93,25 +93,25 @@ static inline void pys_set_trap(PysTrapInfo* trap, int32_t st, uint32_t line, ui
     }
 }
 
-static inline int64_t pys_add_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline int64_t pys_add_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     int64_t out = 0;
     if (__builtin_add_overflow(a, b, &out)) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
     return out;
 }
 
-static inline int64_t pys_sub_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline int64_t pys_sub_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     int64_t out = 0;
     if (__builtin_sub_overflow(a, b, &out)) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
     return out;
 }
 
-static inline int64_t pys_mul_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline int64_t pys_mul_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     int64_t out = 0;
     if (__builtin_mul_overflow(a, b, &out)) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
     return out;
 }
 
-static inline int64_t pys_floordiv_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline int64_t pys_floordiv_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (b == 0) { pys_set_trap(trap, PYS_TRAP_ZERO_DIV, line, col); return 0; }
     if (a == INT64_MIN && b == -1) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
     int64_t q = a / b;
@@ -120,7 +120,7 @@ static inline int64_t pys_floordiv_i64(int64_t a, int64_t b, PysTrapInfo* trap, 
     return q;
 }
 
-static inline int64_t pys_pymod_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline int64_t pys_pymod_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (b == 0) { pys_set_trap(trap, PYS_TRAP_ZERO_DIV, line, col); return 0; }
     if (a == INT64_MIN && b == -1) { return 0; }
     int64_t r = a % b;
@@ -128,12 +128,12 @@ static inline int64_t pys_pymod_i64(int64_t a, int64_t b, PysTrapInfo* trap, uin
     return r;
 }
 
-static inline double pys_div_f64(double a, double b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline double pys_div_f64(double a, double b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (b == 0.0) { pys_set_trap(trap, PYS_TRAP_ZERO_DIV, line, col); return 0.0; }
     return a / b;
 }
 
-static inline int64_t pys_round_f64(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline int64_t pys_round_f64(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (!std::isfinite(x) || x >= 9223372036854775808.0 || x < -9223372036854775808.0) {
         pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col);
         return 0;
@@ -141,7 +141,7 @@ static inline int64_t pys_round_f64(double x, PysTrapInfo* trap, uint32_t line, 
     return static_cast<int64_t>(std::llrint(x));
 }
 
-static inline int64_t pys_shl_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline int64_t pys_shl_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (b < 0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0; }
     if (a == 0) return 0;
     if (b >= 63) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
@@ -153,13 +153,13 @@ static inline int64_t pys_shl_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint3
     return shifted;
 }
 
-static inline int64_t pys_shr_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline int64_t pys_shr_i64(int64_t a, int64_t b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (b < 0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0; }
     if (b >= 63) return (a < 0) ? -1 : 0;
     return a >> b;
 }
 
-static inline int64_t pys_pow_i64(int64_t base, int64_t exp, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline int64_t pys_pow_i64(int64_t base, int64_t exp, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (exp < 0) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
     int64_t res = 1;
     int64_t b = base;
@@ -176,12 +176,12 @@ static inline int64_t pys_pow_i64(int64_t base, int64_t exp, PysTrapInfo* trap, 
     return res;
 }
 
-static inline int64_t pys_abs_i64(int64_t x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline int64_t pys_abs_i64(int64_t x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (x == INT64_MIN) { pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col); return 0; }
     return x < 0 ? -x : x;
 }
 
-static inline int64_t pys_cast_f64_to_i64(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline int64_t pys_cast_f64_to_i64(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (std::isnan(x)) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0; }
     if (!std::isfinite(x) || x >= 9223372036854775808.0 || x < -9223372036854775808.0) {
         pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col);
@@ -190,14 +190,14 @@ static inline int64_t pys_cast_f64_to_i64(double x, PysTrapInfo* trap, uint32_t 
     return static_cast<int64_t>(x);
 }
 
-static inline double pys_pymod_f64(double a, double b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline double pys_pymod_f64(double a, double b, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (b == 0.0) { pys_set_trap(trap, PYS_TRAP_ZERO_DIV, line, col); return 0.0; }
     double r = std::fmod(a, b);
     if (r != 0.0 && ((r < 0.0) != (b < 0.0))) { r += b; }
     return r;
 }
 
-static inline size_t pys_bounds_idx(int64_t idx, size_t len, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline size_t pys_bounds_idx(int64_t idx, size_t len, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (len == 0) {
         pys_set_trap(trap, PYS_TRAP_INDEX_OOB, line, col);
         return 0;
@@ -211,7 +211,7 @@ static inline size_t pys_bounds_idx(int64_t idx, size_t len, PysTrapInfo* trap, 
 }
 
 template <typename T>
-static inline T pys_load_elem(const T* data, size_t len, int64_t idx, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline T pys_load_elem(const T* data, size_t len, int64_t idx, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (data == nullptr || len == 0) {
         pys_set_trap(trap, PYS_TRAP_INDEX_OOB, line, col);
         return T{};
@@ -224,27 +224,27 @@ static inline T pys_load_elem(const T* data, size_t len, int64_t idx, PysTrapInf
     return data[static_cast<size_t>(idx < 0 ? (idx + slen) : idx)];
 }
 
-static inline double pys_math_sqrt(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline double pys_math_sqrt(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (x < 0.0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0.0; }
     return std::sqrt(x);
 }
 
-static inline double pys_math_log(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline double pys_math_log(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (x <= 0.0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0.0; }
     return std::log(x);
 }
 
-static inline double pys_math_log2(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline double pys_math_log2(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (x <= 0.0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0.0; }
     return std::log2(x);
 }
 
-static inline double pys_math_log10(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline double pys_math_log10(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (x <= 0.0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0.0; }
     return std::log10(x);
 }
 
-static inline double pys_math_exp(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline double pys_math_exp(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     double r = std::exp(x);
     if (std::isfinite(x) && !std::isfinite(r)) {
         pys_set_trap(trap, PYS_TRAP_OVERFLOW, line, col);
@@ -253,32 +253,32 @@ static inline double pys_math_exp(double x, PysTrapInfo* trap, uint32_t line, ui
     return r;
 }
 
-static inline int64_t pys_math_floor(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline int64_t pys_math_floor(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     return pys_cast_f64_to_i64(std::floor(x), trap, line, col);
 }
 
-static inline int64_t pys_math_ceil(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline int64_t pys_math_ceil(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     return pys_cast_f64_to_i64(std::ceil(x), trap, line, col);
 }
 
-static inline int64_t pys_min_i64(int64_t a, int64_t b) { return (b < a) ? b : a; }
-static inline int64_t pys_max_i64(int64_t a, int64_t b) { return (b > a) ? b : a; }
-static inline double pys_min_f64(double a, double b) { return (b < a) ? b : a; }
-static inline double pys_max_f64(double a, double b) { return (b > a) ? b : a; }
+[[maybe_unused]] static inline int64_t pys_min_i64(int64_t a, int64_t b) { return (b < a) ? b : a; }
+[[maybe_unused]] static inline int64_t pys_max_i64(int64_t a, int64_t b) { return (b > a) ? b : a; }
+[[maybe_unused]] static inline double pys_min_f64(double a, double b) { return (b < a) ? b : a; }
+[[maybe_unused]] static inline double pys_max_f64(double a, double b) { return (b > a) ? b : a; }
 
-static inline double pys_math_asin(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline double pys_math_asin(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (x < -1.0 || x > 1.0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0.0; }
     return std::asin(x);
 }
 
-static inline double pys_math_acos(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
+[[maybe_unused]] static inline double pys_math_acos(double x, PysTrapInfo* trap, uint32_t line, uint32_t col) {
     if (x < -1.0 || x > 1.0) { pys_set_trap(trap, PYS_TRAP_VALUE_ERR, line, col); return 0.0; }
     return std::acos(x);
 }
 
-static inline double pys_math_atan(double x) { return std::atan(x); }
-static inline double pys_math_atan2(double y, double x) { return std::atan2(y, x); }
-static inline bool pys_math_isnan(double x) { return std::isnan(x); }
-static inline bool pys_math_isinf(double x) { return std::isinf(x); }
-static inline bool pys_math_isfinite(double x) { return std::isfinite(x); }
+[[maybe_unused]] static inline double pys_math_atan(double x) { return std::atan(x); }
+[[maybe_unused]] static inline double pys_math_atan2(double y, double x) { return std::atan2(y, x); }
+[[maybe_unused]] static inline bool pys_math_isnan(double x) { return std::isnan(x); }
+[[maybe_unused]] static inline bool pys_math_isinf(double x) { return std::isinf(x); }
+[[maybe_unused]] static inline bool pys_math_isfinite(double x) { return std::isfinite(x); }
 "#;

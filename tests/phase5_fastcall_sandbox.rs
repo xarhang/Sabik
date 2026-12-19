@@ -196,7 +196,8 @@ main()
     let so = String::from_utf8_lossy(&out.stdout).to_string();
     assert!(
         so.contains("NET_BLOCKED"),
-        "{so}\n{}",
+        "rc={:?} stdout={so} stderr={}",
+        out.status.code(),
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(so.contains("WRITE_BLOCKED"), "{so}");
@@ -269,7 +270,9 @@ fn macos_seatbelt_rlimit_and_rss_watchdog() {
         .unwrap();
     assert!(
         ok_out.status.success(),
-        "clean macOS sandbox failed: {}",
+        "clean macOS sandbox failed (rc={:?}): stdout={} stderr={}",
+        ok_out.status.code(),
+        String::from_utf8_lossy(&ok_out.stdout),
         String::from_utf8_lossy(&ok_out.stderr)
     );
     assert!(String::from_utf8_lossy(&ok_out.stdout).contains("MAC_SBX_OK"));

@@ -159,14 +159,14 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `src/ai/fuzzer.rs` | P1B | `verified` | 273 | `a1ddcc45921e` | `run_type_directed_fuzzer()` (`Literal`/`NewType`/`VarTuple` boundaries + differential C++20-vs-CPython parity) |
 | `src/ai/mcp_server.rs` | P1B | `verified` | 336 | `81014c6bf05b` | `handle_mcp_request()` (`sabik-mcp`, 6 `sabik_*` tools incl. `sabik_check_virtual_batch`), `run_mcp_stdio_server()` |
 | `src/codegen/mod.rs` | P2–P4 | `verified` | 5 | `5a135dab3351` | Codegen module exports |
-| `src/codegen/abi.rs` | P2 | `verified` | 284 | `8724d54aec7a` | `NativeType`, `NativeParam`, `CPP_PREAMBLE` (leading `SABIK_HAS_PYTHON_H` `<Python.h>`, ASan/UBSan-clean math/`min`/`max` helpers) |
+| `src/codegen/abi.rs` | P2 | `verified` | 284 | `2619e3d4d2ad` | `NativeType`, `NativeParam`, `CPP_PREAMBLE` (leading `SABIK_HAS_PYTHON_H` `<Python.h>`, `[[maybe_unused]]` helpers, ASan/UBSan-clean) |
 | `src/codegen/cpp_gen.rs` | P2 | `verified` | 2076 | `1ba480122426` | `generate_cpp_regions()` (`Py_buffer` + scalar `METH_FASTCALL` shim w/ RAII `PyBuffer_Release`, `-Wall -Wextra -Werror` clean, control flow, extended `math.*`) |
 | `src/codegen/compiler.rs` | P2 | `verified` | 267 | `006c7785f39c` | `detect_cxx()`, `detect_python_include_dir()` (`SABIK_NO_CAPI=1`), cache `v10` + `capi`/`nocapi`, `compile_or_load_region()`, `compile_regions_parallel()` |
-| `src/codegen/bridge.rs` | P2 | `verified` | 376 | `6765131a5139` | `build_native_bridge()` (`METH_FASTCALL` for scalars & `i64`/`f64` buffers + `ctypes.CDLL` fallback w/ direct `array.array` fast-path) |
+| `src/codegen/bridge.rs` | P2 | `verified` | 377 | `081644092833` | `build_native_bridge()` (`METH_FASTCALL` + `ctypes.CDLL` w/ `array.array` fast-path & Windows-escaped trap paths) |
 | `src/codegen/bundler.rs` | P4 | `verified` | 388 | `4830acd28fda` | `build_standalone()` (portable SIMD, atomic `~/.sabik/runtime/sabik_lib_<sha>.<ext>`, recursive multi-file `.pys` `sys.meta_path` bundler) |
 | `src/runtime/mod.rs` | P1A–P4 | `verified` | 6 | `d5d6dc82b8f8` | Runtime module exports (`#[cfg(feature = "embedded")] native_stdlib`) |
 | `src/runtime/executor.rs` | P1A–P2 | `verified` | 498 | `2aafb3e8e6dd` | `execute_file()` (package-aware relative import `.pys` staging, `compile_regions_parallel`, `PYTHONUTF8=1`), `run_test_suite()`, `remap_traceback()` |
-| `src/runtime/sandbox.rs` | P1B | `verified` | 1650 | `11c247a360d4` | `execute_in_sandbox()` (Linux Landlock/Seccomp-BPF, macOS tightened Seatbelt + `setrlimit` + RSS/timeout watchdog, Windows AppContainer + Full Job Object) |
+| `src/runtime/sandbox.rs` | P1B | `verified` | 1684 | `78cf313820e4` | `execute_in_sandbox()` (Linux Landlock/Seccomp-BPF, macOS tightened Seatbelt + `setrlimit` + RSS/timeout watchdog, Windows AppContainer + Full Job Object) |
 | `src/runtime/embedded_py.rs` | P3 | `verified` | 196 | `ca65903b7913` | `execute_embedded()` (`#[cfg(feature = "embedded")]` `PyO3 0.30.1` + clean opt-out error when disabled) |
 | `src/runtime/native_stdlib.rs` | P3 | `verified` | 191 | `3b9a991c1dd0` | `#[pymodule] pys_native` (single-pass `PyJsonSeed` `json_loads`, `sha256_hex_py`, `read_text`, parallel `compile_pys_module`) |
 | `src/runtime/pkg_manager.rs` | P4 | `verified` | 85 | `bf7f23eb5b51` | `add_packages()` (cross-platform `uv` / `pip` `.venv` delegation) |
@@ -200,7 +200,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `tests/phase4_core_soundness.rs` | P4 | `verified` | 441 | `c05785952d46` | 8 Layer 1–3 soundness & C++20 tests: `Final`/definite-return, stdlib stubs, `assert`/compound narrowing, `match` exhaustiveness, `VarTuple`/`Callable`/unpacking, zero-bypass `effects`/`par_range`, C++20 `break`/`continue`/ternary/chained cmp/`for x in arr:`/extended `math.*` |
 | `tests/phase4_tooling_sandbox.rs` | P4 | `verified` | 300 | `bb03818249c5` | 6 Layer 4–5 tooling tests: SARIF/cache roundtrip, parallel `check --format sarif`/`audit`/`migrate`, MCP batch, differential fuzzer, rich LSP (`hover`/`documentSymbol`/`signatureHelp`/`rename`), idempotent `fmt` |
 | `tests/phase5_ecosystem_typing.rs` | P4 | `verified` | 363 | `6320c739a545` | 9 tests: PEP 561 `.venv` `-stubs`/`py.typed` (Unix/Win) + cache, `@overload` (fn/method/cross-mod), `Self`, `TypeGuard`/`TypeIs`, `ParamSpec`/`Concatenate`, `TypedDict(total=False)`, prelude runtime, stdlib multi-file dogfood |
-| `tests/phase5_fastcall_sandbox.rs` | P4 | `verified` | 324 | `8bc432dff5f2` | Cross-OS tests: `Py_buffer` `METH_FASTCALL` parity & `-Werror`, sandbox net/write block, macOS Seatbelt/timeout/RSS/exec block, Windows AppContainer/Job Object/memory |
+| `tests/phase5_fastcall_sandbox.rs` | P4 | `verified` | 327 | `883f7fa65272` | Cross-OS tests: `Py_buffer` `METH_FASTCALL` parity & `-Werror`, sandbox net/write block, macOS Seatbelt/timeout/RSS/exec block, Windows AppContainer/Job Object/memory |
 
 ---
 

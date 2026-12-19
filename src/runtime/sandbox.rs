@@ -615,6 +615,18 @@ fn push_unique_path(list: &mut Vec<PathBuf>, p: PathBuf) {
 }
 
 #[cfg(target_os = "macos")]
+fn push_ancestors(list: &mut Vec<PathBuf>, p: &Path) {
+    let mut cur = p.parent();
+    while let Some(dir) = cur {
+        if dir.as_os_str().is_empty() {
+            break;
+        }
+        push_unique_path(list, dir.to_path_buf());
+        cur = dir.parent();
+    }
+}
+
+#[cfg(target_os = "macos")]
 fn build_macos_sandbox_cmd(
     python_bin: &Path,
     py_bin_resolved: &Path,
@@ -626,9 +638,12 @@ fn build_macos_sandbox_cmd(
         "(version 1)\n\
 (deny default)\n\
 (allow process-fork)\n\
+(allow process-info* (target self))\n\
 (allow sysctl-read)\n\
 (allow mach-lookup)\n\
 (allow signal (target self))\n\
+(allow file-map-executable)\n\
+(allow file-ioctl (literal \"/dev/null\"))\n\
 (allow file-read-metadata (literal \"/\") (literal \"/Users\") (literal \"/private\") (literal \"/private/var\") (literal \"/private/tmp\") (literal \"/var\") (literal \"/tmp\"))\n\
 (allow file-read* (subpath \"/System\") (subpath \"/usr\") (subpath \"/Library\") (subpath \"/opt/homebrew\") (subpath \"/dev\") (subpath \"/private/var/db\") (subpath \"/private/etc/ssl\"))\n\
 (allow file-write* (literal \"/dev/null\"))\n",
@@ -646,6 +661,44 @@ fn build_macos_sandbox_cmd(
             }
         }
     }
+
+    // Read/write allowlists (both raw and canonicalized paths to handle /var -> /private/var symlinks)
+    let mut rw_dirs = vec![sbx_dir.to_path_buf()];
+    if let Ok(canon) = std::fs::canonicalize(sbx_dir) {
+        push_unique_path(&mut rw_dirs, canon);
+    }
+    for p in &policy.allow_write {
+        push_unique_path(&mut rw_dirs, p.clone());
+        if let Ok(canon) = std::fs::canonicalize(p) {
+            push_unique_path(&mut rw_dirs, canon);
+        }
+    }
+    let mut ro_dirs = Vec::new();
+    for p in &policy.allow_read {
+        push_unique_path(&mut ro_dirs, p.clone());
+        if let Ok(canon) = std::fs::canonicalize(p) {
+            push_unique_path(&mut ro_dirs, canon);
+        }
+    }
+
+    // Allow stat/traverse metadata on ancestor directories ONLY (does NOT allow reading $HOME contents).
+    let mut meta_ancestors = Vec::new();
+    for p in py_execs
+        .iter()
+        .chain(py_prefixes.iter())
+        .chain(rw_dirs.iter())
+        .chain(ro_dirs.iter())
+    {
+        push_ancestors(&mut meta_ancestors, p);
+    }
+    if !meta_ancestors.is_empty() {
+        sb.push_str("(allow file-read-metadata");
+        for a in &meta_ancestors {
+            sb.push_str(&format!(" (literal {})", escape_seatbelt_str(a)));
+        }
+        sb.push_str(")\n");
+    }
+
     sb.push_str("(allow process-exec");
     for b in &py_execs {
         sb.push_str(&format!(" (literal {})", escape_seatbelt_str(b)));
@@ -662,35 +715,16 @@ fn build_macos_sandbox_cmd(
         ));
     }
 
-    // Read/write allowlists (both raw and canonicalized paths to handle /var -> /private/var symlinks)
-    let mut rw_dirs = vec![sbx_dir.to_path_buf()];
-    if let Ok(canon) = std::fs::canonicalize(sbx_dir) {
-        push_unique_path(&mut rw_dirs, canon);
-    }
-    for p in &policy.allow_write {
-        push_unique_path(&mut rw_dirs, p.clone());
-        if let Ok(canon) = std::fs::canonicalize(p) {
-            push_unique_path(&mut rw_dirs, canon);
-        }
-    }
     for p in &rw_dirs {
         let esc = escape_seatbelt_str(p);
         sb.push_str(&format!("(allow file-read* file-write* (subpath {esc}))\n"));
     }
 
-    for p in &policy.allow_read {
+    for p in &ro_dirs {
         sb.push_str(&format!(
             "(allow file-read* (subpath {}))\n",
             escape_seatbelt_str(p)
         ));
-        if let Ok(canon) = std::fs::canonicalize(p) {
-            if canon != *p {
-                sb.push_str(&format!(
-                    "(allow file-read* (subpath {}))\n",
-                    escape_seatbelt_str(&canon)
-                ));
-            }
-        }
     }
 
     if policy.allow_net {

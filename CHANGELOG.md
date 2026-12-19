@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-19
+
+### Changed
+- Standardized repository, GitHub Pages (`https://xarhang.github.io/sabik/`), PyPI project metadata, and Trusted Publisher (`xarhang/sabik`) to lowercase `sabik`.
+
 ## [0.1.1] - 2026-12-19
 
 ### Added

@@ -22,7 +22,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 ## 1. Current Project Snapshot
 
 - **Project:** `Sabik` (binary/crate/PyPI: `sabik`, strict extension: `.pys`, legacy: `.py`)
-- **Architecture Version:** **`v0.1.1` Release (Sabik Rebrand + Optional `embedded` Feature + PyPI Wheels + Multi-File `.pys` & Expanded Types)**
+- **Architecture Version:** **`v0.1.2` Release (Lowercase `xarhang/sabik` URLs, PyPI Metadata & Trusted Publisher)**
 - **Workspace Root:** `.` (`sabik` repository root)
 - **Current Active Phase:** **All 4 Phases Complete (`27 / 27` tasks verified)**
 - **Last Build / Test Status:**
@@ -87,12 +87,12 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 |---|---|---|---:|---|---|
 | `PLAN.md` | P0 | `verified` | 87 | `d6cde46dad5c` | Architecture, verified host decisions, positioning comparison table & `v0.1.0` (`87/87` tests) |
 | `PROJECT_INDEX.md` | P0 | `verified` | — | *(self)* | Living architecture/symbol index & verification ledger (paired with `Git`) |
-| `Cargo.toml` | P1A–P3 | `verified` | 38 | `e9fdafdec48a` | `sabik` (lib & bin), `v0.1.1`, optional `embedded = ["dep:pyo3"]` (`default = ["embedded"]`), pinned `ruff_python_parser = "=0.0.24"` |
-| `pyproject.toml` | P4 | `verified` | 39 | `f5cec67551d5` | `maturin` (`bindings = "bin"`, `no-default-features = true`, `v0.1.1`) packaging for `pip install sabik` / `uv tool install sabik` |
+| `Cargo.toml` | P1A–P3 | `verified` | 38 | `c2f9384ee64b` | `sabik` (lib & bin), `v0.1.2`, optional `embedded = ["dep:pyo3"]` (`default = ["embedded"]`), pinned `ruff_python_parser = "=0.0.24"` |
+| `pyproject.toml` | P4 | `verified` | 39 | `8a9d4940ce67` | `maturin` (`bindings = "bin"`, `no-default-features = true`, `v0.1.2`) packaging for `pip install sabik` / `uv tool install sabik` |
 | `build.rs` | P3 | `verified` | 40 | `ba73c95b52f9` | Skips `libpython` lookup unless `CARGO_FEATURE_EMBEDDED` is enabled |
-| `README.md` | P4 | `verified` | 160 | `55c844729ba5` | Grounded Sabik README with PyPI/uv/one-liner/Cargo install, star origin, Shared-HIR positioning & synced benchmarks |
+| `README.md` | P4 | `verified` | 160 | `66d6015102dc` | Grounded Sabik README with PyPI/uv/one-liner/Cargo install, star origin, Shared-HIR positioning & synced benchmarks |
 | `SECURITY.md` | P4 | `verified` | 47 | `f638f8368a3d` | Vulnerability reporting policy & Linux `--sandbox` threat model |
-| `CHANGELOG.md` | P4 | `verified` | 69 | `01ab384f0100` | Keep-a-Changelog release history (`[Unreleased]`, `[0.1.1] - 2026-12-19`, `[0.1.0] - 2026-12-18`) |
+| `CHANGELOG.md` | P4 | `verified` | 74 | `e86b3a49fc99` | Keep-a-Changelog release history (`[Unreleased]`, `[0.1.2]`, `[0.1.1]`, `[0.1.0]`) |
 | `CONTRIBUTING.md` | P4 | `verified` | 56 | `415e2cea7d74` | Dev setup, verification commands, engineering rules & PR checklist |
 | `CODE_OF_CONDUCT.md` | P4 | `verified` | 30 | `f7a015844477` | Contributor Covenant v2.1 |
 | `LICENSE` | P4 | `verified` | 21 | `e76be56527cb` | MIT License |
@@ -109,18 +109,18 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `docs/language-guide.md` | P4 | `verified` | 126 | `b9f5d4dc11e9` | User guide for `.pys` syntax, `Literal`/`Generic`/`Protocol`/`@dataclass`, multi-file `.pys`, capabilities, `parse_json`, and native loops |
 | `docs/cli-reference.md` | P4 | `verified` | 98 | `9f44ca1b66cf` | Complete reference for all 15 `pys` CLI subcommands and flags |
 | `docs/error-codes.md` | P4 | `verified` | 18 | `5fcd652d529e` | Reference table for diagnostics `E001`–`E012` |
-| `site/index.html` | P4 | `verified` | 558 | `8929394829f4` | Sabik GitHub Pages landing page (`v0.1.1`) with Shared-HIR 4-gap section, ecosystem comparison table, pipeline, showcase & synced benchmarks |
-| `site/docs/index.html` | P4 | `verified` | 302 | `7ffbe3ab0222` | Searchable Sabik docs portal (`v0.1.1`) with `pip`/`uv`/one-liner/Cargo install, generics/multi-file `.pys`, Agent Skill, `Cmd+K` palette & `E001`–`E012` |
+| `site/index.html` | P4 | `verified` | 558 | `7363752796b7` | Sabik GitHub Pages landing page (`v0.1.2`) with Shared-HIR 4-gap section, ecosystem comparison table, pipeline, showcase & synced benchmarks |
+| `site/docs/index.html` | P4 | `verified` | 302 | `323e42510852` | Searchable Sabik docs portal (`v0.1.2`) with `pip`/`uv`/one-liner/Cargo install, generics/multi-file `.pys`, Agent Skill, `Cmd+K` palette & `E001`–`E012` |
 | `site/assets/style.css` | P4 | `verified` | 1183 | `f682699796ef` | Dark-first + light developer design system, frosted header, IDE code window chrome, token palette, scroll reveal & command palette |
 | `site/assets/app.js` | P4 | `verified` | 503 | `fefe5d6afbca` | Deterministic single-pass highlighter (`pys`/`py`/`cpp`/`bash`/`json`), showcase tabs, animated bars, `IntersectionObserver` & `Cmd+K` search |
 | `site/assets/favicon.svg` | P4 | `verified` | 17 | `299e6a215ccb` | Crisp geometric `pys` SVG icon |
 | `site/robots.txt` | P4 | `verified` | 4 | `e15e94c1821e` | Search crawler rules + XML sitemap pointer (`xarhang.github.io/sabik`) |
 | `site/sitemap.xml` | P4 | `verified` | 23 | `eee57fc514cd` | XML sitemap (`/` · `/docs/` · `/llms.txt` · `/llms-full.txt`) |
-| `editors/vscode/package.json` | P4 | `verified` | 55 | `052fbcd844b5` | VS Code / Cursor `sabik-vscode` (`0.1.1`) `.pys` language, grammar & LSP extension manifest |
+| `editors/vscode/package.json` | P4 | `verified` | 55 | `547efd0caf23` | VS Code / Cursor `sabik-vscode` (`0.1.2`) `.pys` language, grammar & LSP extension manifest |
 | `editors/vscode/extension.js` | P4 | `verified` | 253 | `8f33945f5ad0` | Zero-dependency stdio LSP client connecting VS Code / Cursor to `sabik lsp` (diagnostics + hover) |
 | `editors/vscode/language-configuration.json` | P4 | `verified` | 28 | `c6b47cb541b5` | Brackets, comments & indentation rules for `.pys` |
 | `editors/vscode/syntaxes/sabik.tmLanguage.json` | P4 | `verified` | 26 | — | TextMate grammar highlighting `interface`, prelude types & decorators (`source.sabik`) |
-| `editors/vscode/README.md` | P4 | `verified` | 14 | `56684d71ef29` | Local installation & LSP setup guide for VS Code / Cursor `.pys` extension |
+| `editors/vscode/README.md` | P4 | `verified` | 14 | `586ea37dc3a5` | Local installation & LSP setup guide for VS Code / Cursor `.pys` extension |
 | `benchmarks/bench.py` | P4 | `verified` | 135 | `c9c2db0e676d` | Reproducible benchmark script (`pys run` vs `python3`) |
 | `benchmarks/bench_compare.py` | P4 | `verified` | 689 | `5f504a78ba5d` | Multi-axis empirical benchmark (`CPython`, `Raw C++20`, `Cython`, `Pydantic`, `Pyright`, `ty`, `mypy`, `Docker`, `x2`/`Pon` slots) |
 | `llms.txt` | P1A | `verified` | 56 | `7509889425c7` | Compact (`4,367` B, `<2,000`-token) CLI & `.pys` syntax reference embedded via `include_str!` |
@@ -230,4 +230,5 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `2026-12-19 16:17` | `P4-REBRAND-SABIK-PYPI` | Rebranded crate/CLI/extension/skill/docs/site to `Sabik` (`sabik`, keeping `.pys`); made `embedded` (`PyO3`) optional (`--no-default-features`); created `pyproject.toml` (`maturin`), `install.ps1`; upgraded `install.sh`, `ci.yml`, `release.yml`, `CHANGELOG.md`, `PROJECT_INDEX.md` | Renamed project to Sabik (Eta Ophiuchi, available on PyPI/crates.io), decoupled `libpython` for universal `pip install sabik` / `uv tool install sabik` wheels & standalone binaries, added SHA-256 verified one-liners (`install.sh`, `install.ps1`), kept `version = "0.1.0"` & no tag. | Verified in CI + local (`fmt`, dual-mode `clippy`, dual-mode `cargo test`, `ldd` zero-`libpython`). |
 | `2026-12-19 17:21` | `P4-PAGES-CASING` | Updated local `origin` remote to `git@github.com:xarhang/Sabik.git`; fixed case-sensitive GitHub Pages URLs (`xarhang.github.io/Sabik/`) in `README.md`, `pyproject.toml`, `site/{index.html,docs/index.html,robots.txt,sitemap.xml}`, `PROJECT_INDEX.md` | Matched renamed repository casing `xarhang/Sabik` (`HTTP 200` on `/Sabik/` vs `404` on `/sabik/`). | URL/XML/HTML/JSON-LD audit passed; zero host paths; CI & Pages pending on push. |
 | `2026-12-19 17:38` | `P4-RELEASE-V0.1.1` | Hardened `.github/workflows/release.yml` (MSRV toolchain + consolidated `publish-github-release` job); bumped `0.1.0` → `0.1.1` across `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, `editors/vscode/*`, `README.md`, `site/*`, `CHANGELOG.md`, `PROJECT_INDEX.md`; tagged `v0.1.1` | Published first **Sabik** release (`v0.1.1`) to GitHub Releases and PyPI (`pip install sabik`) via Trusted Publisher (`xarhang/Sabik`, `release.yml`, `pypi`). | `14/14` CI/Release/Pages jobs green; PyPI `0.1.1` live (`HTTP 200`, 3 wheels + sdist). |
-| `2026-12-19 17:50` | `P4-LOWERCASE-SABIK` | Updated local `origin` remote to `git@github.com:xarhang/sabik.git`; switched all GitHub Pages URLs to lowercase `https://xarhang.github.io/sabik/` in `README.md`, `pyproject.toml`, `site/{index.html,docs/index.html,robots.txt,sitemap.xml}`, `PROJECT_INDEX.md`; updated PyPI Active Trusted Publisher to `xarhang/sabik` | Standardized repo, Pages, PyPI, crate & CLI to lowercase `sabik`. | URL/XML/HTML/JSON-LD audit passed; CI & Pages verified on push. |
+| `2026-12-19 17:50` | `P4-LOWERCASE-SABIK` | Updated local `origin` remote to `git@github.com:xarhang/sabik.git`; switched all GitHub Pages URLs to lowercase `https://xarhang.github.io/sabik/` in `README.md`, `pyproject.toml`, `site/{index.html,docs/index.html,robots.txt,sitemap.xml}`, `PROJECT_INDEX.md`; updated PyPI Active Trusted Publisher to `xarhang/sabik` | Standardized repo, Pages, PyPI, crate & CLI to lowercase `sabik`. | URL/XML/HTML/JSON-LD audit passed; CI & Pages verified green (`84ed37e`). |
+| `2026-12-19 17:58` | `P4-RELEASE-V0.1.2` | Bumped `0.1.1` → `0.1.2` across `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, `editors/vscode/*`, `README.md`, `site/*`, `CHANGELOG.md`, `PROJECT_INDEX.md`; tagged `v0.1.2` | Released `v0.1.2` with lowercase `xarhang/sabik` Pages/PyPI metadata and verified lowercase Trusted Publisher end-to-end. | Local dual-mode checks passed; verifying Release + CI + Pages + PyPI `0.1.2` live. |

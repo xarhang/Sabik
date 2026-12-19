@@ -39,9 +39,17 @@ All kernel restrictions are applied inside a forked child process (`pre_exec`) s
    - When `--allow-net` is **passed**, Landlock TCP port rules still apply where supported by the host kernel.
 5. **FFI audit hook:** Installs a Python `sys.addaudithook` handler that blocks importing `ctypes` and `cffi`.
 
+### Cross-OS Sandbox Enforcement Matrix
+
+| OS | OS / Kernel Controls | Runtime Controls |
+|---|---|---|
+| **Linux (`x86_64` / `aarch64`)** | Landlock LSM (inode FS/TCP), Seccomp-BPF (`socket`/`socketpair`/`ptrace`/`io_uring`/`x32`), `setrlimit` (`CPU`/`AS`/`FSIZE`/`NOFILE`) | `env_clear` + `sys.addaudithook` |
+| **macOS** | Tightened Seatbelt (`sandbox-exec`: blocks `$HOME`, non-Python `process-exec`, and network when `--allow-net` omitted), `setrlimit` (`CPU`/`FSIZE`/`NOFILE`), parent wall-clock (`124`) & RSS memory (`137`) watchdog | `env_clear` + `sys.addaudithook` |
+| **Windows** | Kernel **AppContainer** (`SECURITY_CAPABILITIES`: blocks outbound network without `internetClient` SID + minimal NTFS ACLs; automatic fallback if host Python dir lacks AppContainer ACLs) + Full **Job Object** (`PROCESS_MEMORY`, `JOB_MEMORY`, `ACTIVE_PROCESS=4`, `UI_RESTRICTIONS`, `KILL_ON_JOB_CLOSE`) + wall-clock timeout watchdog (`124`) | `env_clear` + `sys.addaudithook` |
+
 ### Known Limitations & Out-of-Scope Threats
 
-- **Non-Linux platforms (macOS / Windows):** Landlock and Seccomp-BPF are Linux-only. On other platforms, `--sandbox` only provides environment scrubbing and the Python audit hook; it does **not** enforce kernel filesystem or network isolation.
+- **Syscall filtering on macOS / Windows:** Only Linux provides unprivileged `Seccomp-BPF` syscall filtering. macOS uses `sandbox-exec` (deprecated by Apple, though still active on macOS), and Windows relies on AppContainer + Job Object + audit hooks (with graceful fallback to Job Object + audit hooks if host Python lacks AppContainer ACLs).
 - **Older Linux kernels:** Landlock requires Linux 5.13+ (TCP rules require ABI v4+ / Linux 6.7+). If the kernel lacks Landlock support, Sabik logs a warning rather than silently claiming full isolation.
 - **CPython interpreter CVEs & side-channels:** Memory-corruption bugs inside CPython itself or hardware side-channels (Spectre/Meltdown) are outside the scope of process-level Landlock/Seccomp sandboxing.
 - **C++20 compiler invocation:** Codegen invokes the local C++ compiler (`g++` / `clang++` / `zig c++`) outside the sandbox on generated C++20 source. Any bug in the C++ emitter that allows injecting arbitrary C++ code from `.pys` source is treated as a high-severity security vulnerability.

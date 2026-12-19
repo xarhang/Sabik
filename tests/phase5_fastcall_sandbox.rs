@@ -208,6 +208,23 @@ main()
 #[test]
 fn windows_job_object_enforces_timeout_and_memory() {
     let dir = temp_dir("job");
+
+    // 1. Clean execution works inside AppContainer/Job Object.
+    let ok_file = dir.join("ok.pys");
+    std::fs::write(&ok_file, "print('WIN_SBX_OK')\n").unwrap();
+    let ok_out = Command::new(env!("CARGO_BIN_EXE_sabik"))
+        .args(["run", "--sandbox"])
+        .arg(&ok_file)
+        .output()
+        .unwrap();
+    assert!(
+        ok_out.status.success(),
+        "clean sandbox failed: {}",
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&ok_out.stdout).contains("WIN_SBX_OK"));
+
+    // 2. Infinite loop hits wall-clock timeout (exit 124).
     let file = dir.join("hog.pys");
     std::fs::write(&file, "while True:\n    pass\n").unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_sabik"))
@@ -216,5 +233,92 @@ fn windows_job_object_enforces_timeout_and_memory() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(124));
+
+    // 3. Memory bomb exceeding `--max-mem-mb 64` fails cleanly.
+    let mem_file = dir.join("mem.pys");
+    std::fs::write(
+        &mem_file,
+        "b = bytearray(128 * 1024 * 1024)\nprint('MEM_UNBOUNDED')\n",
+    )
+    .unwrap();
+    let mem_out = Command::new(env!("CARGO_BIN_EXE_sabik"))
+        .args(["run", "--sandbox", "--max-mem-mb", "64"])
+        .arg(&mem_file)
+        .output()
+        .unwrap();
+    assert!(
+        !mem_out.status.success(),
+        "memory bomb should fail under Job Object cap: stdout={}",
+        String::from_utf8_lossy(&mem_out.stdout)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_seatbelt_rlimit_and_rss_watchdog() {
+    let dir = temp_dir("macsbx");
+
+    // 1. Clean execution works inside tightened Seatbelt profile.
+    let ok_file = dir.join("ok.pys");
+    std::fs::write(&ok_file, "print('MAC_SBX_OK')\n").unwrap();
+    let ok_out = Command::new(env!("CARGO_BIN_EXE_sabik"))
+        .args(["run", "--sandbox"])
+        .arg(&ok_file)
+        .output()
+        .unwrap();
+    assert!(
+        ok_out.status.success(),
+        "clean macOS sandbox failed: {}",
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&ok_out.stdout).contains("MAC_SBX_OK"));
+
+    // 2. Infinite loop killed by wall-clock watchdog (exit 124).
+    let loop_file = dir.join("loop.pys");
+    std::fs::write(&loop_file, "while True:\n    pass\n").unwrap();
+    let loop_out = Command::new(env!("CARGO_BIN_EXE_sabik"))
+        .args(["run", "--sandbox", "--max-time-ms", "800"])
+        .arg(&loop_file)
+        .output()
+        .unwrap();
+    assert_eq!(loop_out.status.code(), Some(124));
+
+    // 3. Memory bomb killed by RSS watchdog (`--max-mem-mb 64`).
+    let mem_file = dir.join("mem.pys");
+    std::fs::write(
+        &mem_file,
+        "import time\nb = bytearray(128 * 1024 * 1024)\nfor i in range(0, len(b), 4096):\n    b[i] = 1\ntime.sleep(1.0)\nprint('MEM_UNBOUNDED')\n",
+    )
+    .unwrap();
+    let mem_out = Command::new(env!("CARGO_BIN_EXE_sabik"))
+        .args(["run", "--sandbox", "--max-mem-mb", "64"])
+        .arg(&mem_file)
+        .output()
+        .unwrap();
+    assert!(
+        !mem_out.status.success(),
+        "memory bomb should be killed on macOS: stdout={}",
+        String::from_utf8_lossy(&mem_out.stdout)
+    );
+
+    // 4. Spawning `/bin/sh` via `os.execv` is blocked by Seatbelt `process-exec` restriction.
+    let exec_file = dir.join("exec.pys");
+    std::fs::write(
+        &exec_file,
+        "import os\ntry:\n    os.execv('/bin/sh', ['sh', '-c', 'echo ESCAPED'])\nexcept Exception:\n    print('EXEC_BLOCKED')\n",
+    )
+    .unwrap();
+    let exec_out = Command::new(env!("CARGO_BIN_EXE_sabik"))
+        .args(["run", "--sandbox"])
+        .arg(&exec_file)
+        .output()
+        .unwrap();
+    let eso = String::from_utf8_lossy(&exec_out.stdout);
+    assert!(
+        eso.contains("EXEC_BLOCKED"),
+        "expected /bin/sh exec blocked: stdout={eso} stderr={}",
+        String::from_utf8_lossy(&exec_out.stderr)
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

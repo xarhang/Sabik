@@ -16,7 +16,7 @@ You are working with **Sabik (`sabik`)**, a strict-typed Python superset (`.pys`
 - **Use `.pys` (or `# sabik: strict` on line 1 of `.py`) when:** writing new compute/AI-tool/pipeline modules that benefit from strict static types, `interface` contracts shared across static checking + `parse_json[T]` + `sabik schema`, transitive `@pure`/`@allow` capability guards, or BigInt-safe C++20 numeric loops.
 - **Keep standard `.py` untouched when:** running existing scripts or I/O-bound framework code (FastAPI/Django handlers); `sabik run <file.py>` executes standard `.py` normally.
 - **Zero lock-in:** Export any `.pys` module back to standard Python + stubs anytime with `sabik emit-py <file.pys> --out-dir dist/`.
-- **Avoid hype or wrong assumptions:** Sabik is **not** a blanket JIT for untyped framework code, does not accelerate I/O/network calls, and restricts `sabik run --sandbox` kernel isolation (`Landlock` + `Seccomp-BPF`) to Linux (`x86_64` / `aarch64`) — macOS applies Seatbelt (`sandbox-exec`) and Windows attaches a Job Object (`--max-mem-mb` + kill-on-close), timeout watchdog, and enhanced audit hooks.
+- **Avoid hype or wrong assumptions:** Sabik is **not** a blanket JIT for untyped framework code, does not accelerate I/O/network calls, and restricts `Seccomp-BPF`+`Landlock` to Linux (`x86_64`/`aarch64`) — macOS uses tightened Seatbelt + `setrlimit` + RSS/timeout watchdog, and Windows uses kernel AppContainer (w/ fallback) + Full Job Object (`PROCESS_MEMORY`/`JOB_MEMORY`/`ACTIVE_PROCESS`/`UI_RESTRICTIONS`) + timeout watchdog.
 
 ---
 

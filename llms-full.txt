@@ -212,7 +212,7 @@ Inside a forked child process (`pre_exec`) on Linux (`x86_64` / `aarch64`):
 3. Landlock LSM restricts filesystem writes and reads (inode-based, blocking symlink escapes).
 4. Seccomp-BPF kills foreign arch / `x32` ABI syscalls, always denies `SYS_ptrace` and `SYS_io_uring_setup`, and denies `SYS_socket` / `SYS_socketpair` unless `--allow-net` is given.
 5. Python `sys.addaudithook` blocks `ctypes`, `_ctypes`, `cffi`, `os.system`, and `subprocess.Popen`.
-Note: Landlock/Seccomp-BPF are Linux-only; macOS applies Seatbelt (`sandbox-exec`) profiles alongside env scrubbing and audit hooks; Windows attaches a Job Object (`JOB_OBJECT_LIMIT_PROCESS_MEMORY` + `KILL_ON_JOB_CLOSE`), wall-clock timeout kill watchdog (exit `124`), env scrubbing, and enhanced audit hooks (blocking `socket.*`/`urllib.Request` when `--allow-net` is omitted and writes outside allowed directories).
+Note: Unprivileged syscall filtering (`Seccomp-BPF` + `Landlock`) is Linux-only; macOS applies tightened Seatbelt (`sandbox-exec`, blocks `$HOME`/non-Python exec/network) + `setrlimit` (`CPU`/`FSIZE`/`NOFILE`) + parent RSS/timeout watchdog (`137`/`124`); Windows applies kernel AppContainer (with automatic fallback if host Python lacks ACLs) + Full Job Object (`PROCESS_MEMORY`/`JOB_MEMORY`/`ACTIVE_PROCESS=4`/`UI_RESTRICTIONS`/`KILL_ON_JOB_CLOSE`) + timeout watchdog (`124`), env scrubbing, and enhanced audit hooks.
 
 ---
 

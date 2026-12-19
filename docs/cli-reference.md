@@ -24,7 +24,7 @@ sabik run <file> [--strict] [--embedded] [--sandbox [SANDBOX FLAGS]] [-- <script
 ```
 
 - `--embedded` — run in-process via embedded CPython (`PyO3`), enabling the `sys.meta_path` multi-file `.pys` import hook and `pys_native` Rust stdlib shims.
-- `--sandbox` — execute in an isolated child process (Linux: Landlock + Seccomp-BPF + `env_clear` + `rlimit` + audit hook; macOS: Seatbelt `sandbox-exec` + `env_clear` + audit hook; Windows: Job Object `--max-mem-mb` + kill-on-close + wall-clock timeout watchdog exit `124` + `env_clear` + audit hook).
+- `--sandbox` — execute in an isolated child process (Linux: Landlock + Seccomp-BPF + `env_clear` + `rlimit` + audit hook; macOS: tightened Seatbelt `sandbox-exec` + `setrlimit` + RSS/timeout watchdog `124`/`137` + `env_clear` + audit hook; Windows: kernel AppContainer [w/ fallback] + Full Job Object [`PROCESS_MEMORY`/`JOB_MEMORY`/`ACTIVE_PROCESS`/`UI_RESTRICTIONS`/`KILL_ON_JOB_CLOSE`] + timeout watchdog `124` + `env_clear` + audit hook).
   - `--allow-read <path>` (repeatable)
   - `--allow-write <path>` (repeatable)
   - `--allow-net` (permit network sockets; blocked by Seccomp-BPF / audit hook when omitted)

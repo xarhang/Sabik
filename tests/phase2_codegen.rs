@@ -246,3 +246,90 @@ print("SLICE_STRUCT_OK:", sum_weighted_points(pts))
     // (1.5+2.5)*2 + (3.0+4.0)*3 = 8.0 + 21.0 = 29.0
     assert!(out.stdout.contains("SLICE_STRUCT_OK: 29.0"));
 }
+
+#[test]
+fn hoisted_range_proof_matches_cpython_and_preserves_bigint_overflow() {
+    let src = r#"
+@pure
+def sum_sq(n: int) -> int:
+    acc = 0
+    for i in range(n):
+        acc += i * i
+    return acc
+
+@pure
+def sum_neg_range(a: int, b: int) -> int:
+    acc = 0
+    for i in range(a, b):
+        acc += i * i - i
+    return acc
+
+@pure
+def par_sum_sq(n: int) -> int:
+    acc = 0
+    for i in par_range(n):
+        acc += i * i
+    return acc
+
+@pure
+def sum_empty_min() -> int:
+    acc = 0
+    lo = -9223372036854775808
+    for i in range(lo, lo):
+        acc += i
+    return acc
+
+print("R1:", sum_sq(2000000))
+print("R2:", sum_sq(5000000))
+print("R3:", sum_neg_range(-1000, 1000))
+print("R4:", par_sum_sq(2000000))
+print("R5:", sum_empty_min())
+"#;
+    let c = compile_source(Path::new("hoisted_proof.pys"), src, false);
+    assert!(c.diagnostics.is_empty(), "diags: {:?}", c.diagnostics);
+    let regions = generate_cpp_regions(
+        c.hir.as_ref().unwrap(),
+        c.analysis.as_ref().unwrap(),
+        src,
+        &c.lowered_parse_source,
+    );
+    let reg = regions
+        .iter()
+        .find(|r| r.spec.py_name == "sum_sq")
+        .expect("sum_sq should compile to C++20");
+    assert!(
+        reg.cpp_source.contains("__SIZEOF_INT128__"),
+        "Expected hoisted __SIZEOF_INT128__ range proof in sum_sq"
+    );
+
+    let tmp = std::env::temp_dir().join(format!("pys_hoisted_proof_{}.pys", std::process::id()));
+    std::fs::write(&tmp, src).unwrap();
+    let out = execute_file(&tmp, &[], false).unwrap();
+    let _ = std::fs::remove_file(&tmp);
+    assert_eq!(out.exit_code, 0, "stderr: {}", out.stderr);
+
+    // Cross-check exact BigInt sums formula: n*(n-1)*(2n-1)//6
+    // n=2_000_000 -> 2666664666667000000
+    // n=5_000_000 -> 41666654166667500000 (exceeds int64_t!)
+    assert!(
+        out.stdout.contains("R1: 2666664666667000000"),
+        "stdout: {}",
+        out.stdout
+    );
+    assert!(
+        out.stdout.contains("R2: 41666654166667500000"),
+        "stdout: {}",
+        out.stdout
+    );
+    assert!(
+        out.stdout.contains("R3: 666668000"),
+        "stdout: {}",
+        out.stdout
+    );
+    assert!(
+        out.stdout.contains("R4: 2666664666667000000"),
+        "stdout: {}",
+        out.stdout
+    );
+    assert!(out.stdout.contains("R5: 0"), "stdout: {}", out.stdout);
+}

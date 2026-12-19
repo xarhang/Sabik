@@ -102,6 +102,86 @@ fn emit_typed_dict_def(shape: &ObjectShape) -> String {
     }
 }
 
+fn emit_fast_validator(idx: usize, shape: &ObjectShape) -> String {
+    let mut s = format!("def _pys_val_{idx}(val):\n");
+    s.push_str("    if type(val) is not dict:\n");
+    s.push_str(&format!(
+        "        raise TypeError(f\"E009 RuntimeValidationError: {}: expected {} dict, got {{type(val).__name__}}\")\n",
+        shape.name, shape.name
+    ));
+    s.push_str("    _g = val.get\n");
+    s.push_str("    _m = _PYS_MISSING\n");
+    for f in &shape.fields {
+        let req = !f.has_default && !f.ty.is_optional();
+        s.push_str(&format!("    _v = _g({:?}, _m)\n", f.name));
+        if req {
+            s.push_str("    if _v is _m:\n");
+            s.push_str(&format!(
+                "        raise TypeError(\"E009 RuntimeValidationError: {}.{}: missing required field for {}\")\n",
+                shape.name, f.name, shape.name
+            ));
+            emit_field_check(&mut s, &shape.name, &f.name, &f.ty, "    ");
+        } else {
+            s.push_str("    if _v is not _m:\n");
+            emit_field_check(&mut s, &shape.name, &f.name, &f.ty, "        ");
+        }
+    }
+    s.push_str("    return val\n");
+    s
+}
+
+fn emit_field_check(out: &mut String, sname: &str, fname: &str, ty: &PysType, indent: &str) {
+    match ty {
+        PysType::Int => {
+            out.push_str(&format!("{indent}if type(_v) is not int:\n"));
+            out.push_str(&format!(
+                "{indent}    raise TypeError(f\"E009 RuntimeValidationError: {sname}.{fname}: expected int, got {{type(_v).__name__}}\")\n"
+            ));
+        }
+        PysType::Str => {
+            out.push_str(&format!("{indent}if type(_v) is not str:\n"));
+            out.push_str(&format!(
+                "{indent}    raise TypeError(f\"E009 RuntimeValidationError: {sname}.{fname}: expected str, got {{type(_v).__name__}}\")\n"
+            ));
+        }
+        PysType::Bool => {
+            out.push_str(&format!("{indent}if type(_v) is not bool:\n"));
+            out.push_str(&format!(
+                "{indent}    raise TypeError(f\"E009 RuntimeValidationError: {sname}.{fname}: expected bool, got {{type(_v).__name__}}\")\n"
+            ));
+        }
+        PysType::Bytes => {
+            out.push_str(&format!("{indent}if type(_v) is not bytes:\n"));
+            out.push_str(&format!(
+                "{indent}    raise TypeError(f\"E009 RuntimeValidationError: {sname}.{fname}: expected bytes, got {{type(_v).__name__}}\")\n"
+            ));
+        }
+        PysType::NoneType => {
+            out.push_str(&format!("{indent}if _v is not None:\n"));
+            out.push_str(&format!(
+                "{indent}    raise TypeError(f\"E009 RuntimeValidationError: {sname}.{fname}: expected None, got {{type(_v).__name__}}\")\n"
+            ));
+        }
+        PysType::Float => {
+            out.push_str(&format!("{indent}_t = type(_v)\n"));
+            out.push_str(&format!("{indent}if _t is not float:\n"));
+            out.push_str(&format!("{indent}    if _t is int:\n"));
+            out.push_str(&format!("{indent}        val[{fname:?}] = float(_v)\n"));
+            out.push_str(&format!("{indent}    else:\n"));
+            out.push_str(&format!(
+                "{indent}        raise TypeError(f\"E009 RuntimeValidationError: {sname}.{fname}: expected float, got {{_t.__name__}}\")\n"
+            ));
+        }
+        PysType::Any => {}
+        other => {
+            let desc = type_to_aot_schema_descriptor(other);
+            out.push_str(&format!(
+                "{indent}_pys_check(_v, {desc}, \"{sname}.{fname}\")\n"
+            ));
+        }
+    }
+}
+
 fn emit_json_schema_literal(shape: &ObjectShape) -> String {
     let mut props = Vec::new();
     let mut required = Vec::new();
@@ -213,13 +293,15 @@ pub fn emit_runtime_python(
     header.push_str("}\n");
 
     header.push_str(
-        r#"def _pys_check(val, spec, path="value"):
+        r#"_PYS_MISSING = object()
+def _pys_check(val, spec, path="value"):
     if spec == "any": return val
     if spec == "int":
         if type(val) is int: return val
         raise TypeError(f"E009 RuntimeValidationError: {path}: expected int, got {type(val).__name__}")
     if spec == "float":
-        if isinstance(val, (int, float)) and type(val) is not bool: return float(val)
+        if type(val) is float: return val
+        if type(val) is int: return float(val)
         raise TypeError(f"E009 RuntimeValidationError: {path}: expected float, got {type(val).__name__}")
     if spec == "bool":
         if type(val) is bool: return val
@@ -250,11 +332,32 @@ pub fn emit_runtime_python(
         if tag == "list":
             if not isinstance(val, list):
                 raise TypeError(f"E009 RuntimeValidationError: {path}: expected list, got {type(val).__name__}")
-            return [_pys_check(x, spec[1], f"{path}[{i}]") for i, x in enumerate(val)]
+            inner = spec[1]
+            if inner == "int":
+                for x in val:
+                    if type(x) is not int: raise TypeError(f"E009 RuntimeValidationError: {path}: expected int, got {type(x).__name__}")
+                return val
+            if inner == "str":
+                for x in val:
+                    if type(x) is not str: raise TypeError(f"E009 RuntimeValidationError: {path}: expected str, got {type(x).__name__}")
+                return val
+            return [_pys_check(x, inner, path) for x in val]
         if tag == "dict":
             if not isinstance(val, dict):
                 raise TypeError(f"E009 RuntimeValidationError: {path}: expected dict, got {type(val).__name__}")
-            return {_pys_check(k, spec[1], f"{path}.key({k!r})"): _pys_check(v, spec[2], f"{path}[{k!r}]") for k, v in val.items()}
+            ks, vs = spec[1], spec[2]
+            for k, v in val.items():
+                if ks == "str":
+                    if type(k) is not str: raise TypeError(f"E009 RuntimeValidationError: {path}: expected str key, got {type(k).__name__}")
+                else:
+                    _pys_check(k, ks, path)
+                if vs == "int":
+                    if type(v) is not int: raise TypeError(f"E009 RuntimeValidationError: {path}: expected int value, got {type(v).__name__}")
+                elif vs == "str":
+                    if type(v) is not str: raise TypeError(f"E009 RuntimeValidationError: {path}: expected str value, got {type(v).__name__}")
+                else:
+                    _pys_check(v, vs, path)
+            return val
         if tag == "union":
             for opt in spec[1]:
                 try: return _pys_check(val, opt, path)
@@ -262,7 +365,10 @@ pub fn emit_runtime_python(
             raise TypeError(f"E009 RuntimeValidationError: {path}: value {val!r} matched no union variant")
         if tag == "obj":
             name = spec[1]
-            if not isinstance(val, dict):
+            fv = _PYS_FAST_VALIDATORS.get(name)
+            if fv is not None:
+                return fv(val)
+            if type(val) is not dict:
                 raise TypeError(f"E009 RuntimeValidationError: {path}: expected {name} dict, got {type(val).__name__}")
             for fname, fspec, req in _PYS_SCHEMAS.get(name, []):
                 if fname not in val:
@@ -272,7 +378,19 @@ pub fn emit_runtime_python(
                     _pys_check(val[fname], fspec, f"{path}.{fname}")
             return val
     return val
-def _pys_type_to_spec(target):
+"#,
+    );
+    let mut fast_map = Vec::new();
+    for (idx, (name, shape)) in hir.interfaces.iter().enumerate() {
+        header.push_str(&emit_fast_validator(idx, shape));
+        fast_map.push(format!("{:?}: _pys_val_{}", name, idx));
+    }
+    header.push_str(&format!(
+        "_PYS_FAST_VALIDATORS = {{{}}}\n",
+        fast_map.join(", ")
+    ));
+    header.push_str(
+        r#"def _pys_type_to_spec(target):
     if target is int: return "int"
     if target is float: return "float"
     if target is bool: return "bool"
@@ -293,13 +411,22 @@ def _pys_type_to_spec(target):
     if tname in _PYS_SCHEMAS:
         return ("obj", tname)
     return "any"
+_PYS_PARSE_CACHE = {}
 class _PysParseJson:
     def __class_getitem__(cls, target):
-        spec = _pys_type_to_spec(target)
+        cached = _PYS_PARSE_CACHE.get(target)
+        if cached is not None:
+            return cached
         tname = getattr(target, "__name__", repr(target))
-        def _parse(raw: str):
-            data = _pys_json_loads(raw)
-            return _pys_check(data, spec, tname)
+        fv = _PYS_FAST_VALIDATORS.get(tname)
+        if fv is not None:
+            def _parse(raw: str, _loads=_pys_json_loads, _val=fv):
+                return _val(_loads(raw))
+        else:
+            spec = _pys_type_to_spec(target)
+            def _parse(raw: str, _loads=_pys_json_loads, _chk=_pys_check, _spec=spec, _tn=tname):
+                return _chk(_loads(raw), _spec, _tn)
+        _PYS_PARSE_CACHE[target] = _parse
         return _parse
 parse_json = _PysParseJson
 class _PysSchemaOf:

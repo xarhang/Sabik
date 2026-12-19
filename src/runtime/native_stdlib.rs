@@ -1,6 +1,6 @@
 use crate::backend_py::transformer::emit_runtime_python;
 use crate::codegen::bridge::{build_native_bridge, merge_native_bridge_into_python};
-use crate::codegen::compiler::compile_or_load_region;
+use crate::codegen::compiler::compile_regions_parallel;
 use crate::codegen::cpp_gen::generate_cpp_regions;
 use crate::diagnostics::Severity;
 use crate::frontend::compile_source;
@@ -9,38 +9,114 @@ use crate::project::config::discover_project;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyNone, PyString};
+use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
+use std::fmt;
 use std::path::Path;
 
-fn serde_to_py<'py>(py: Python<'py>, v: &serde_json::Value) -> PyResult<Bound<'py, PyAny>> {
-    match v {
-        serde_json::Value::Null => Ok(PyNone::get(py).to_owned().into_any()),
-        serde_json::Value::Bool(b) => Ok(PyBool::new(py, *b).to_owned().into_any()),
-        serde_json::Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Ok(PyInt::new(py, i).into_any())
-            } else if let Some(u) = n.as_u64() {
-                Ok(PyInt::new(py, u).into_any())
-            } else if let Some(f) = n.as_f64() {
-                Ok(PyFloat::new(py, f).into_any())
-            } else {
-                Ok(PyNone::get(py).to_owned().into_any())
-            }
+/// Single-pass `serde::de::DeserializeSeed` constructing native Python objects
+/// directly during JSON parsing (zero intermediate `serde_json::Value` tree).
+#[derive(Clone, Copy)]
+struct PyJsonSeed<'py> {
+    py: Python<'py>,
+}
+
+impl<'de, 'py> DeserializeSeed<'de> for PyJsonSeed<'py> {
+    type Value = Bound<'py, PyAny>;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de, 'py> Visitor<'de> for PyJsonSeed<'py> {
+    type Value = Bound<'py, PyAny>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("any valid JSON value")
+    }
+
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(PyNone::get(self.py).to_owned().into_any())
+    }
+
+    fn visit_bool<E>(self, v: bool) -> Result<Self::Value, E> {
+        Ok(PyBool::new(self.py, v).to_owned().into_any())
+    }
+
+    fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+        Ok(PyInt::new(self.py, v).into_any())
+    }
+
+    fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+        Ok(PyInt::new(self.py, v).into_any())
+    }
+
+    fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E> {
+        Ok(PyFloat::new(self.py, v).into_any())
+    }
+
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+        Ok(PyString::new(self.py, v).into_any())
+    }
+
+    fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+        Ok(PyString::new(self.py, &v).into_any())
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        let list = PyList::empty(self.py);
+        while let Some(item) = seq.next_element_seed(self)? {
+            list.append(item).map_err(serde::de::Error::custom)?;
         }
-        serde_json::Value::String(s) => Ok(PyString::new(py, s).into_any()),
-        serde_json::Value::Array(arr) => {
-            let list = PyList::empty(py);
-            for item in arr {
-                list.append(serde_to_py(py, item)?)?;
-            }
-            Ok(list.into_any())
+        Ok(list.into_any())
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let dict = PyDict::new(self.py);
+        while let Some((k, v)) = map.next_entry_seed(PyStrSeed { py: self.py }, self)? {
+            dict.set_item(k, v).map_err(serde::de::Error::custom)?;
         }
-        serde_json::Value::Object(map) => {
-            let dict = PyDict::new(py);
-            for (k, val) in map {
-                dict.set_item(k, serde_to_py(py, val)?)?;
-            }
-            Ok(dict.into_any())
-        }
+        Ok(dict.into_any())
+    }
+}
+
+struct PyStrSeed<'py> {
+    py: Python<'py>,
+}
+
+impl<'de, 'py> DeserializeSeed<'de> for PyStrSeed<'py> {
+    type Value = Bound<'py, PyString>;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_str(self)
+    }
+}
+
+impl<'de, 'py> Visitor<'de> for PyStrSeed<'py> {
+    type Value = Bound<'py, PyString>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a JSON string key")
+    }
+
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+        Ok(PyString::new(self.py, v))
+    }
+
+    fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+        Ok(PyString::new(self.py, &v))
     }
 }
 
@@ -50,12 +126,16 @@ fn sha256_hex_py(data: &str) -> String {
     sha256_hex(data.as_bytes())
 }
 
-/// Rust-accelerated JSON parser (`serde_json`) returning native Python objects.
+/// Single-pass Rust JSON parser (`serde_json`) returning native Python objects directly.
 #[pyfunction]
 fn json_loads<'py>(py: Python<'py>, raw: &str) -> PyResult<Bound<'py, PyAny>> {
-    let val: serde_json::Value = serde_json::from_str(raw)
+    let mut de = serde_json::Deserializer::from_str(raw);
+    let val = PyJsonSeed { py }
+        .deserialize(&mut de)
         .map_err(|e| PyValueError::new_err(format!("JSON decode error: {e}")))?;
-    serde_to_py(py, &val)
+    de.end()
+        .map_err(|e| PyValueError::new_err(format!("JSON trailing characters: {e}")))?;
+    Ok(val)
 }
 
 /// Rust-accelerated UTF-8 file read (`std::fs::read_to_string`).
@@ -95,12 +175,7 @@ fn compile_pys_module(path: &str) -> PyResult<String> {
     let transformed = emit_runtime_python(&hir, &source, &compiled.lowered_parse_source);
 
     let regions = generate_cpp_regions(&hir, &analysis, &source, &compiled.lowered_parse_source);
-    let mut compiled_pairs = Vec::new();
-    for region in &regions {
-        if let Ok(Some(artifact)) = compile_or_load_region(region, cfg.target_cpu) {
-            compiled_pairs.push((region.spec.clone(), artifact));
-        }
-    }
+    let compiled_pairs = compile_regions_parallel(&regions, cfg.target_cpu);
     let bridge = build_native_bridge(path, &compiled_pairs);
     let (final_py, _) = merge_native_bridge_into_python(&hir, &transformed, &bridge);
     Ok(final_py)

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Multi-axis empirical comparison benchmark (`benchmarks/bench_compare.py`) comparing `PyStrict` (`pys`) against `CPython`, raw `C++20 -O3`, stacked Python tools (`Pydantic v2`, `Cython`, `Pyright`, `ty`, `mypy`, `Docker --network=none`), and optional `x2`/`Pon` slots (`PYS_BENCH_X2`, `PYS_BENCH_PON`).
+
+### Changed
+- **Pre-Loop Range-Proof Overflow Hoisting (`cpp_gen.rs`):** Added mathematically guarded `unsigned __int128` pre-loop range proofs (`#if defined(__SIZEOF_INT128__)`) for pure `int64` additive reduction loops (`range` and `par_range` chunks), emitting branchless unchecked loops when safe while falling back to checked `pys_*_i64` loops on overflow (preserving 100% Python BigInt safety and zero UB under ASan/UBSan/TSan/`-Wall -Wextra -Werror`). Cuts 2M `sum_sq` from `1.98 ms` to `0.80 ms` (`156–170x` vs CPython, matching Cython `0.79 ms` / raw C++20 `0.74 ms`) and `par_sum_sq` to `0.95 ms`.
+- **Fast AOT `parse_json[T]` & Cached Validators (`transformer.rs`, `native_stdlib.rs`):** Emitted flat compile-time specialized `_pys_val_<idx>` validators with zero happy-path `f-string` allocation, cached `_PysParseJson.__class_getitem__` in `_PYS_PARSE_CACHE`, and replaced the 2-pass `serde_json::Value` JSON decoder with a single-pass streaming `DeserializeSeed` (`PyJsonSeed`). Cuts 10k `parse_json[User]` from `74.31 ms` to `16.69 ms` (`--embedded`) and `56.84 ms` to `23.49 ms` (default).
+- **Parallel Multi-Region Cold Compilation (`compiler.rs`, `executor.rs`, `embedded_py.rs`, `native_stdlib.rs`):** Added `compile_regions_parallel` using `std::thread::scope` (relying on atomic `pid.seq` temp-file rename publishing). Cuts 4-region cold compile + run wall time from `4,900.28 ms` to `1,226.80 ms`.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

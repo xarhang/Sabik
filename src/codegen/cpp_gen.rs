@@ -52,6 +52,293 @@ fn c_type_name(ty: &NativeType) -> String {
 
 /// Escape C++20 reserved keywords and internal codegen identifiers so any valid Python
 /// variable, parameter, or interface field name compiles cleanly with `g++`/`clang++`.
+fn emit_range_i64_reduction_hoisted(
+    pad: &str,
+    vars: (&str, &str),
+    bounds: (&str, &str),
+    red: &SafeI64Reduction<'_>,
+    checked_body: &str,
+    out: &mut String,
+) {
+    let (vname, raw_vname) = vars;
+    let (st_expr, sp_expr) = bounds;
+    let mut counter = 0usize;
+    let mut bstmts = Vec::new();
+    let mut guards = Vec::new();
+    let max_i_var = format!("_mi_{vname}");
+    let rhs_bound = emit_abs_bound_u128(
+        red.rhs,
+        raw_vname,
+        &max_i_var,
+        &mut counter,
+        &mut bstmts,
+        &mut guards,
+    );
+    let fast_rhs = emit_unchecked_i64_expr(red.rhs);
+    let acc_cpp = &red.acc_cpp;
+    let op = if red.op_is_sub { "-=" } else { "+=" };
+
+    out.push_str(&format!("{pad}{{\n"));
+    out.push_str(&format!("{pad}    int64_t _st_{vname} = ({st_expr});\n"));
+    out.push_str(&format!("{pad}    int64_t _sp_{vname} = ({sp_expr});\n"));
+    out.push_str(&format!("{pad}#if defined(__SIZEOF_INT128__)\n"));
+    out.push_str(&format!(
+        "{pad}    unsigned __int128 _n_{vname} = (_sp_{vname} > _st_{vname}) ? static_cast<unsigned __int128>(static_cast<__int128>(_sp_{vname}) - static_cast<__int128>(_st_{vname})) : static_cast<unsigned __int128>(0);\n"
+    ));
+    out.push_str(&format!(
+        "{pad}    __int128 _s128_{vname} = static_cast<__int128>(_st_{vname});\n"
+    ));
+    out.push_str(&format!(
+        "{pad}    __int128 _e128_{vname} = static_cast<__int128>(_sp_{vname}) - 1;\n"
+    ));
+    out.push_str(&format!(
+        "{pad}    unsigned __int128 _sa_{vname} = (_s128_{vname} < 0) ? static_cast<unsigned __int128>(-_s128_{vname}) : static_cast<unsigned __int128>(_s128_{vname});\n"
+    ));
+    out.push_str(&format!(
+        "{pad}    unsigned __int128 _ea_{vname} = (_e128_{vname} < 0) ? static_cast<unsigned __int128>(-_e128_{vname}) : static_cast<unsigned __int128>(_e128_{vname});\n"
+    ));
+    out.push_str(&format!(
+        "{pad}    unsigned __int128 {max_i_var} = (_n_{vname} == 0) ? static_cast<unsigned __int128>(0) : ((_sa_{vname} > _ea_{vname}) ? _sa_{vname} : _ea_{vname});\n"
+    ));
+    out.push_str(&format!(
+        "{pad}    __int128 _a128_{vname} = static_cast<__int128>({acc_cpp});\n"
+    ));
+    out.push_str(&format!(
+        "{pad}    unsigned __int128 _aa_{vname} = (_a128_{vname} < 0) ? static_cast<unsigned __int128>(-_a128_{vname}) : static_cast<unsigned __int128>(_a128_{vname});\n"
+    ));
+    for bs in &bstmts {
+        out.push_str(&format!("{pad}    {bs}\n"));
+    }
+    let mut cond_parts = vec![
+        format!("_aa_{vname} <= 9223372036854775807ULL"),
+        format!("_n_{vname} <= 9223372036854775807ULL"),
+        format!("{rhs_bound} <= 9223372036854775807ULL"),
+    ];
+    cond_parts.extend(guards);
+    cond_parts.push(format!(
+        "{rhs_bound} <= (static_cast<unsigned __int128>(9223372036854775807ULL) - _aa_{vname}) / _n_{vname}"
+    ));
+    out.push_str(&format!(
+        "{pad}    if (_n_{vname} == 0) {{\n{pad}    }} else if ({}) {{\n",
+        cond_parts.join(" && ")
+    ));
+    out.push_str(&format!("{pad}        int64_t _acc_{vname} = {acc_cpp};\n"));
+    out.push_str(&format!(
+        "{pad}        for (int64_t {vname} = _st_{vname}; {vname} < _sp_{vname}; ++{vname}) {{\n"
+    ));
+    out.push_str(&format!(
+        "{pad}            _acc_{vname} {op} ({fast_rhs});\n"
+    ));
+    out.push_str(&format!("{pad}        }}\n"));
+    out.push_str(&format!("{pad}        {acc_cpp} = _acc_{vname};\n"));
+    out.push_str(&format!("{pad}    }} else {{\n"));
+    out.push_str(&format!(
+        "{pad}        for (int64_t {vname} = _st_{vname}; {vname} < _sp_{vname}; ++{vname}) {{\n{checked_body}{pad}        }}\n"
+    ));
+    out.push_str(&format!("{pad}    }}\n"));
+    out.push_str(&format!("{pad}#else\n"));
+    out.push_str(&format!(
+        "{pad}    for (int64_t {vname} = _st_{vname}; {vname} < _sp_{vname}; ++{vname}) {{\n{checked_body}{pad}    }}\n"
+    ));
+    out.push_str(&format!("{pad}#endif\n"));
+    out.push_str(&format!("{pad}}}\n"));
+}
+
+struct SafeI64Reduction<'a> {
+    acc_cpp: String,
+    op_is_sub: bool,
+    rhs: &'a Expr,
+}
+
+fn is_pure_i64_bound_expr(
+    expr: &Expr,
+    raw_iter_var: &str,
+    raw_acc: &str,
+    vars: &HashMap<String, NativeType>,
+) -> bool {
+    match expr {
+        Expr::Name(n) => {
+            let id = n.id.as_str();
+            id == raw_iter_var || (id != raw_acc && vars.get(id) == Some(&NativeType::I64))
+        }
+        Expr::NumberLiteral(num) => {
+            matches!(&num.value, ast::Number::Int(i) if i.as_i64().is_some())
+        }
+        Expr::UnaryOp(u) => {
+            matches!(u.op, UnaryOp::USub | UnaryOp::UAdd)
+                && is_pure_i64_bound_expr(&u.operand, raw_iter_var, raw_acc, vars)
+        }
+        Expr::BinOp(b) => {
+            matches!(b.op, Operator::Add | Operator::Sub | Operator::Mult)
+                && is_pure_i64_bound_expr(&b.left, raw_iter_var, raw_acc, vars)
+                && is_pure_i64_bound_expr(&b.right, raw_iter_var, raw_acc, vars)
+        }
+        _ => false,
+    }
+}
+
+fn analyze_safe_i64_reduction<'a>(
+    body: &'a [Stmt],
+    raw_iter_var: &str,
+    vars: &HashMap<String, NativeType>,
+) -> Option<SafeI64Reduction<'a>> {
+    if body.len() != 1 {
+        return None;
+    }
+    match &body[0] {
+        Stmt::AugAssign(aa) if matches!(aa.op, Operator::Add | Operator::Sub) => {
+            let Expr::Name(acc) = aa.target.as_ref() else {
+                return None;
+            };
+            let raw_acc = acc.id.as_str();
+            if raw_acc == raw_iter_var || vars.get(raw_acc) != Some(&NativeType::I64) {
+                return None;
+            }
+            if !is_pure_i64_bound_expr(&aa.value, raw_iter_var, raw_acc, vars) {
+                return None;
+            }
+            Some(SafeI64Reduction {
+                acc_cpp: cpp_ident(raw_acc),
+                op_is_sub: aa.op == Operator::Sub,
+                rhs: &aa.value,
+            })
+        }
+        Stmt::Assign(a) if a.targets.len() == 1 => {
+            let Expr::Name(acc) = &a.targets[0] else {
+                return None;
+            };
+            let raw_acc = acc.id.as_str();
+            if raw_acc == raw_iter_var || vars.get(raw_acc) != Some(&NativeType::I64) {
+                return None;
+            }
+            let Expr::BinOp(b) = a.value.as_ref() else {
+                return None;
+            };
+            let (op_is_sub, rhs) = match (b.op, b.left.as_ref(), b.right.as_ref()) {
+                (Operator::Add, Expr::Name(l), r) if l.id.as_str() == raw_acc => (false, r),
+                (Operator::Add, l, Expr::Name(r)) if r.id.as_str() == raw_acc => (false, l),
+                (Operator::Sub, Expr::Name(l), r) if l.id.as_str() == raw_acc => (true, r),
+                _ => return None,
+            };
+            if !is_pure_i64_bound_expr(rhs, raw_iter_var, raw_acc, vars) {
+                return None;
+            }
+            Some(SafeI64Reduction {
+                acc_cpp: cpp_ident(raw_acc),
+                op_is_sub,
+                rhs,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn emit_unchecked_i64_expr(expr: &Expr) -> String {
+    match expr {
+        Expr::Name(n) => cpp_ident(n.id.as_str()),
+        Expr::NumberLiteral(num) => match &num.value {
+            ast::Number::Int(i) => {
+                let v = i.as_i64().unwrap_or(0);
+                if v == i64::MIN {
+                    "static_cast<int64_t>(-9223372036854775807LL - 1LL)".to_string()
+                } else {
+                    format!("int64_t({v}LL)")
+                }
+            }
+            _ => "int64_t(0LL)".to_string(),
+        },
+        Expr::UnaryOp(u) => {
+            let op = emit_unchecked_i64_expr(&u.operand);
+            if u.op == UnaryOp::USub {
+                format!("(-({op}))")
+            } else {
+                format!("({op})")
+            }
+        }
+        Expr::BinOp(b) => {
+            let l = emit_unchecked_i64_expr(&b.left);
+            let r = emit_unchecked_i64_expr(&b.right);
+            let sym = match b.op {
+                Operator::Add => "+",
+                Operator::Sub => "-",
+                Operator::Mult => "*",
+                _ => "+",
+            };
+            format!("(({l}) {sym} ({r}))")
+        }
+        _ => "int64_t(0LL)".to_string(),
+    }
+}
+
+fn emit_abs_bound_u128(
+    expr: &Expr,
+    raw_iter_var: &str,
+    max_i_var: &str,
+    counter: &mut usize,
+    stmts: &mut Vec<String>,
+    guards: &mut Vec<String>,
+) -> String {
+    match expr {
+        Expr::Name(n) if n.id.as_str() == raw_iter_var => max_i_var.to_string(),
+        Expr::Name(n) => {
+            let id = *counter;
+            *counter += 1;
+            let cv = cpp_ident(n.id.as_str());
+            let bv = format!("_bnd_{id}");
+            stmts.push(format!(
+                "__int128 _bv_{id} = static_cast<__int128>({cv}); unsigned __int128 {bv} = (_bv_{id} < 0) ? static_cast<unsigned __int128>(-_bv_{id}) : static_cast<unsigned __int128>(_bv_{id});"
+            ));
+            bv
+        }
+        Expr::NumberLiteral(num) => match &num.value {
+            ast::Number::Int(i) => match i.as_i64() {
+                Some(v) if v == i64::MIN => {
+                    guards.push("false".to_string());
+                    "static_cast<unsigned __int128>(0)".to_string()
+                }
+                Some(v) => format!("static_cast<unsigned __int128>({}ULL)", v.unsigned_abs()),
+                None => {
+                    guards.push("false".to_string());
+                    "static_cast<unsigned __int128>(0)".to_string()
+                }
+            },
+            _ => "static_cast<unsigned __int128>(0)".to_string(),
+        },
+        Expr::UnaryOp(u) => {
+            emit_abs_bound_u128(&u.operand, raw_iter_var, max_i_var, counter, stmts, guards)
+        }
+        Expr::BinOp(b) => {
+            let bl = emit_abs_bound_u128(&b.left, raw_iter_var, max_i_var, counter, stmts, guards);
+            let br = emit_abs_bound_u128(&b.right, raw_iter_var, max_i_var, counter, stmts, guards);
+            let id = *counter;
+            *counter += 1;
+            let bv = format!("_bnd_{id}");
+            match b.op {
+                Operator::Mult => {
+                    guards.push(format!("({bl} <= 3037000499ULL && {br} <= 3037000499ULL)"));
+                    stmts.push(format!("unsigned __int128 {bv} = ({bl}) * ({br});"));
+                }
+                Operator::Add | Operator::Sub => {
+                    guards.push(format!(
+                        "({bl} <= 9223372036854775807ULL && {br} <= 9223372036854775807ULL)"
+                    ));
+                    stmts.push(format!("unsigned __int128 {bv} = ({bl}) + ({br});"));
+                    guards.push(format!("({bv} <= 9223372036854775807ULL)"));
+                }
+                _ => {
+                    guards.push("false".to_string());
+                    stmts.push(format!("unsigned __int128 {bv} = 0;"));
+                }
+            }
+            bv
+        }
+        _ => {
+            guards.push("false".to_string());
+            "static_cast<unsigned __int128>(0)".to_string()
+        }
+    }
+}
+
 fn cpp_ident(name: &str) -> String {
     match name {
         "alignas" | "alignof" | "and" | "and_eq" | "asm" | "auto" | "bitand" | "bitor" | "bool"
@@ -627,7 +914,8 @@ impl<'a> FnCppEmitter<'a> {
                 };
                 let raw_vname = iter_var.id.to_string();
                 let vname = cpp_ident(&raw_vname);
-                self.vars.insert(raw_vname, NativeType::I64);
+                let safe_red = analyze_safe_i64_reduction(&f.body, &raw_vname, &self.vars);
+                self.vars.insert(raw_vname.clone(), NativeType::I64);
 
                 // Real multi-core `std::thread` emission for 1-arg `par_range(n)` when `n >= 16384`!
                 if is_par && call.arguments.args.len() == 1 && self.trap_var == "_pys_trap" {
@@ -663,9 +951,20 @@ impl<'a> FnCppEmitter<'a> {
                     out.push_str(&format!("{pad}{{\n"));
                     out.push_str(&format!("{pad}    int64_t _par_n = ({stop_code});\n"));
                     out.push_str(&format!("{pad}    if (_par_n < 16384) {{\n"));
-                    out.push_str(&format!(
-                        "{pad}        for (int64_t {vname} = 0; {vname} < _par_n; ++{vname}) {{\n{seq_body}{pad}        }}\n"
-                    ));
+                    if let Some(ref red) = safe_red {
+                        emit_range_i64_reduction_hoisted(
+                            &format!("{pad}        "),
+                            (&vname, &raw_vname),
+                            ("int64_t(0)", "_par_n"),
+                            red,
+                            &seq_body,
+                            out,
+                        );
+                    } else {
+                        out.push_str(&format!(
+                            "{pad}        for (int64_t {vname} = 0; {vname} < _par_n; ++{vname}) {{\n{seq_body}{pad}        }}\n"
+                        ));
+                    }
                     out.push_str(&format!("{pad}    }} else {{\n"));
                     out.push_str(&format!(
                         "{pad}        size_t _nthreads = std::min<size_t>(std::max<unsigned>(1u, std::thread::hardware_concurrency()), 16u);\n"
@@ -696,9 +995,20 @@ impl<'a> FnCppEmitter<'a> {
                             "{pad}                PysTrapInfo* _local_trap = &_traps[_t];\n"
                         ));
                         out.push_str(&format!("{pad}                int64_t {red_var} = 0;\n"));
-                        out.push_str(&format!(
-                            "{pad}                for (int64_t {vname} = _c0; {vname} < _c1; ++{vname}) {{\n{par_body}{pad}                }}\n"
-                        ));
+                        if let Some(ref red) = safe_red {
+                            emit_range_i64_reduction_hoisted(
+                                &format!("{pad}                "),
+                                (&vname, &raw_vname),
+                                ("_c0", "_c1"),
+                                red,
+                                &par_body,
+                                out,
+                            );
+                        } else {
+                            out.push_str(&format!(
+                                "{pad}                for (int64_t {vname} = _c0; {vname} < _c1; ++{vname}) {{\n{par_body}{pad}                }}\n"
+                            ));
+                        }
                         out.push_str(&format!(
                             "{pad}                _partials[_t] = {red_var};\n"
                         ));
@@ -742,6 +1052,20 @@ impl<'a> FnCppEmitter<'a> {
                         ));
                     }
                     out.push_str(&format!("{pad}    }}\n{pad}}}\n"));
+                } else if !is_par && call.arguments.args.len() <= 2 && safe_red.is_some() {
+                    let red = safe_red.unwrap();
+                    let mut checked_body = String::new();
+                    for s in &f.body {
+                        self.emit_stmt(s, indent + 2, &mut checked_body);
+                    }
+                    emit_range_i64_reduction_hoisted(
+                        &pad,
+                        (&vname, &raw_vname),
+                        (&start_code, &stop_code),
+                        &red,
+                        &checked_body,
+                        out,
+                    );
                 } else {
                     let (line, col) = self.pos(f.iter.range());
                     out.push_str(&format!(

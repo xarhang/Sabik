@@ -26,12 +26,12 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 - **Workspace Root:** `.` (`pystrict` repository root)
 - **Current Active Phase:** **All 4 Phases Complete (`27 / 27` tasks verified)**
 - **Last Build / Test Status:**
-  - `cargo test`: **87 passed, 0 failed, 0 warnings** (`5` unit + `7` Tier-0 deep audit [ASan/UBSan/semantic parity, non-ASCII UTF-8 guard, FFI buffer itemsize/readonly/strided, 8-process cold-cache atomic `.so`, recursive `dict`/`bytes`/`parse_json`, Linux `socketpair`/`RLIMIT_FSIZE`/signal/8-thread sandbox, embedded `.pys` native imports & remapped tracebacks] + `6` world-class verification + `8` adversarial torture + `13` 4-layer compiler hardening + `14` comprehensive frontend/CLI + `7` comprehensive runtime/security + `10` Phase 1A + `5` Phase 1B + `6` Phase 2 + `2` Phase 3 + `4` Phase 4)
+  - `cargo test`: **88 passed, 0 failed, 0 warnings** (`5` unit + `7` Tier-0 deep audit [ASan/UBSan/semantic parity, non-ASCII UTF-8 guard, FFI buffer itemsize/readonly/strided, 8-process cold-cache atomic `.so`, recursive `dict`/`bytes`/`parse_json`, Linux `socketpair`/`RLIMIT_FSIZE`/signal/8-thread sandbox, embedded `.pys` native imports & remapped tracebacks] + `6` world-class verification + `8` adversarial torture + `13` 4-layer compiler hardening + `14` comprehensive frontend/CLI + `7` comprehensive runtime/security + `10` Phase 1A + `5` Phase 1B + `7` Phase 2 [incl. hoisted `__SIZEOF_INT128__` range proof] + `2` Phase 3 + `4` Phase 4)
   - `cargo fmt --check` & `cargo clippy --all-targets -- -D warnings`: **Passed (`0` warnings)**
   - `cargo build --release`: **Passed (`0` warnings)** → `./target/release/pys`
-  - `python3 benchmarks/bench.py` (2M iters vs CPython 3.14.4): `sum_sq` **`102.1x`**, `par_sum_sq` **`24.7x`**, `dot_f64` **`44.3x`**, `struct_loop` **`204.8x`**
+  - `python3 benchmarks/bench.py` (2M iters vs CPython 3.14.4): `sum_sq` **`156.2x` (`0.80 ms`)**, `par_sum_sq` **`134.0x` (`0.95 ms`)**, `dot_f64` **`70.4x` (`2.63 ms`)**, `struct_loop` **`169.9x` (`2.27 ms`)**
   - `todo!()` audit: **0 occurrences**
-- **Last Updated:** `2026-12-18`
+- **Last Updated:** `2026-12-19`
 - **Measured Host Environment:**
   - OS & Kernel: Linux `x86_64-linux-gnu` (`AVX2 + FMA`), Kernel `7.0.0-44-generic` (Landlock ABI v8 + unprivileged Seccomp-BPF)
   - Rust: `rustc 1.100.1` / `cargo 1.100.1`
@@ -81,7 +81,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 
 ---
 
-## 3. File & Symbol Registry (95 Verified Files)
+## 3. File & Symbol Registry (96 Verified Files)
 
 | Path | Phase | Status | Lines | SHA-256 (12) | Key Public Symbols / Purpose |
 |---|---|---|---:|---|---|
@@ -91,7 +91,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `build.rs` | P3 | `verified` | 37 | `034d58130b68` | Dynamic `python3`/`python` `sysconfig` `INSTSONAME` → `OUT_DIR/LDLIBRARY` symlink |
 | `README.md` | P4 | `verified` | 142 | `c0489f330abd` | Grounded README with Shared-HIR positioning, ecosystem comparison, release download link, AI Agent Skill instructions & synced benchmarks |
 | `SECURITY.md` | P4 | `verified` | 47 | `f638f8368a3d` | Vulnerability reporting policy & Linux `--sandbox` threat model |
-| `CHANGELOG.md` | P4 | `verified` | 49 | `4d4a05e5fa51` | Keep-a-Changelog release history (`[Unreleased]`, `[0.1.0] - 2026-12-18`) |
+| `CHANGELOG.md` | P4 | `verified` | 57 | `f8c8dc69f99e` | Keep-a-Changelog release history (`[Unreleased]`, `[0.1.0] - 2026-12-18`) |
 | `CONTRIBUTING.md` | P4 | `verified` | 56 | `415e2cea7d74` | Dev setup, verification commands, engineering rules & PR checklist |
 | `CODE_OF_CONDUCT.md` | P4 | `verified` | 30 | `f7a015844477` | Contributor Covenant v2.1 |
 | `LICENSE` | P4 | `verified` | 21 | `e76be56527cb` | MIT License |
@@ -120,6 +120,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `editors/vscode/syntaxes/pystrict.tmLanguage.json` | P4 | `verified` | 26 | `d91b181f26ce` | TextMate grammar highlighting `interface`, prelude types & decorators |
 | `editors/vscode/README.md` | P4 | `verified` | 14 | `3018cf909898` | Local installation & LSP setup guide for VS Code / Cursor `.pys` extension |
 | `benchmarks/bench.py` | P4 | `verified` | 135 | `c9c2db0e676d` | Reproducible benchmark script (`pys run` vs `python3`) |
+| `benchmarks/bench_compare.py` | P4 | `verified` | 689 | `5f504a78ba5d` | Multi-axis empirical benchmark (`CPython`, `Raw C++20`, `Cython`, `Pydantic`, `Pyright`, `ty`, `mypy`, `Docker`, `x2`/`Pon` slots) |
 | `llms.txt` | P1A | `verified` | 54 | `952936abca49` | Compact (`<2,000`-token) CLI & `.pys` syntax reference embedded via `include_str!` |
 | `llms-full.txt` | P4 | `verified` | 203 | `51ddfa213f4c` | Complete single-file AI-agent reference (`pys docs --llm-full`) |
 | `skills/pystrict/SKILL.md` | P4 | `verified` | 119 | `44a9d5ef79b2` | Portable Agent Skill (`npx skills add xarhang/pystrict`) for Antigravity, Claude Code, Cursor, Codex & OpenCode |
@@ -144,7 +145,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `src/ir/analysis.rs` | P1A | `verified` | 368 | `defaa18127aa` | `ExecTier`, `analyze_hir_regions()` (including `list[Interface]`), `E012` `par_range` race & outer-float verifier |
 | `src/ir/explain.rs` | P1A | `verified` | 77 | `6e589ad3bf97` | `ExplainReport`, `build_explain_report()`, human & JSON formatters |
 | `src/backend_py/mod.rs` | P1A–P4 | `verified` | 3 | `a397c8e38cee` | Python backend exports |
-| `src/backend_py/transformer.rs` | P1A | `verified` | 407 | `83fc102c0ad6` | `emit_runtime_python()` (zero-cost erasure, PEP 649 `TypedDict`, recursive `_pys_check` for `dict`/`bytes`/`parse_json`) |
+| `src/backend_py/transformer.rs` | P1A | `verified` | 534 | `142347d74de4` | `emit_runtime_python()` (zero-cost erasure, PEP 649 `TypedDict`, flat AOT `_pys_val_*` & cached `parse_json`) |
 | `src/backend_py/emitter_py.rs` | P1A | `verified` | 61 | `0a216a2c6d53` | `emit_distributable_py_and_pyi()` (`pys emit-py`) |
 | `src/backend_py/formatter.rs` | P4 | `verified` | 51 | `7194458359b3` | `format_pys_source()` (`pys fmt`) |
 | `src/ai/mod.rs` | P1B | `verified` | 4 | `fed6e839dce2` | AI-Native module exports |
@@ -154,15 +155,15 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `src/ai/mcp_server.rs` | P1B | `verified` | 244 | `07082f20d3b4` | `handle_mcp_request()`, `run_mcp_stdio_server()` (`pys mcp`) |
 | `src/codegen/mod.rs` | P2–P4 | `verified` | 5 | `5a135dab3351` | Codegen module exports |
 | `src/codegen/abi.rs` | P2 | `verified` | 222 | `1c91f9978af7` | `NativeType`, `NativeParam` (`mutates`), ASan/UBSan-clean `CPP_PREAMBLE` (`pys_abs_i64`, `pys_cast_f64_to_i64`, `pys_pymod_f64`, `pys_load_elem`) |
-| `src/codegen/cpp_gen.rs` | P2 | `verified` | 1040 | `b27d60eb8ef1` | `generate_cpp_regions()` (`cpp_ident`, `pys_abs_i64`, `pys_cast_f64_to_i64`, `pys_pymod_f64`, zero-step `range` guard, `mutates` tracking) |
-| `src/codegen/compiler.rs` | P2 | `verified` | 168 | `b51db47e2597` | `detect_cxx()`, `compile_or_load_region()` (atomic `pid.seq` temp+rename `.so` publishing, per-region cache) |
+| `src/codegen/cpp_gen.rs` | P2 | `verified` | 1364 | `16059395db7e` | `generate_cpp_regions()` (hoisted `__SIZEOF_INT128__` range-proof loops, `cpp_ident`, `pys_abs_i64`, `pys_cast_f64_to_i64`, `pys_pymod_f64`, zero-step `range` guard, `mutates`) |
+| `src/codegen/compiler.rs` | P2 | `verified` | 207 | `9e323374378b` | `detect_cxx()`, `compile_or_load_region()`, `compile_regions_parallel()` (scoped parallel atomic `.so` publishing) |
 | `src/codegen/bridge.rs` | P2 | `verified` | 319 | `186857373be9` | `build_native_bridge()`, `merge_native_bridge_into_python()` (1D/8B/readonly/contiguous `_pys_buf_ptr`, ASCII `StrView` guard, SourceMap shift) |
 | `src/codegen/bundler.rs` | P4 | `verified` | 161 | `43b2d1f50b18` | `build_standalone()` (portable SIMD + embedded base64 `.so` runtime extractor, zero hardcoded paths) |
 | `src/runtime/mod.rs` | P1A–P4 | `verified` | 5 | `c8ba612ea0bb` | Runtime module exports |
-| `src/runtime/executor.rs` | P1A–P2 | `verified` | 314 | `2039c8acf4c4` | `execute_file()` (`PYTHONUTF8=1`, cross-platform `PYTHONPATH`, `EXEC_NONCE`), `run_test_suite()`, `remap_traceback()` |
+| `src/runtime/executor.rs` | P1A–P2 | `verified` | 309 | `64c104f6ed5b` | `execute_file()` (`compile_regions_parallel`, `PYTHONUTF8=1`, `PYTHONPATH`, `EXEC_NONCE`), `run_test_suite()`, `remap_traceback()` |
 | `src/runtime/sandbox.rs` | P1B | `verified` | 523 | `41eb08db9ef9` | `execute_in_sandbox()` (`SBX_NONCE`, non-`/usr` Python `<prefix>/lib` + `LD_LIBRARY_PATH` Landlock support, Seccomp-BPF, `RLIMIT_*`, `128+sig` exit) |
-| `src/runtime/embedded_py.rs` | P3 | `verified` | 180 | `1e04d75e6326` | `execute_embedded()` (`PyO3 0.30.1`, `EMBEDDED_STDIO_LOCK`, `sys.meta_path` `.pys` hook, remapped tracebacks) |
-| `src/runtime/native_stdlib.rs` | P3 | `verified` | 116 | `e4e6358b0adb` | `#[pymodule] pys_native` (`json_loads`, `sha256_hex_py`, `read_text`, native-accelerated `compile_pys_module`) |
+| `src/runtime/embedded_py.rs` | P3 | `verified` | 175 | `814fb11112f8` | `execute_embedded()` (`PyO3 0.30.1`, `compile_regions_parallel`, `EMBEDDED_STDIO_LOCK`, `sys.meta_path`, remapped tracebacks) |
+| `src/runtime/native_stdlib.rs` | P3 | `verified` | 191 | `3b9a991c1dd0` | `#[pymodule] pys_native` (single-pass `PyJsonSeed` `json_loads`, `sha256_hex_py`, `read_text`, parallel `compile_pys_module`) |
 | `src/runtime/pkg_manager.rs` | P4 | `verified` | 85 | `bf7f23eb5b51` | `add_packages()` (cross-platform `uv` / `pip` `.venv` delegation) |
 | `src/lsp/mod.rs` | P4 | `verified` | 1 | `faae9312adfb` | LSP module exports |
 | `src/lsp/server.rs` | P4 | `verified` | 315 | `67faf6d56d2a` | `handle_lsp_message()` (`didOpen`/`didChange`/`didSave`/`didClose`/`hover`), `CachedDocument` incremental `sig_sha256` workspace cache |
@@ -172,7 +173,7 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `examples/hot_loop.pys` | P2 | `verified` | 73 | `34fb94716208` | Native `sum_sq`, BigInt overflow, `f64_array`, `Point` struct, `-7//2`, `-ffp-contract=off`, `round(2.5)`, `1<<65` |
 | `tests/phase1a_core.rs` | P1A | `verified` | 289 | `c377119c56c3` | 10 end-to-end Phase 1A tests (including `isinstance` narrowing, `async`/`await`, cross-platform `python`) |
 | `tests/phase1b_ai_sandbox.rs` | P1B | `verified` | 184 | `ea05fba3c151` | 5 end-to-end Phase 1B AI & Landlock+Seccomp sandbox tests |
-| `tests/phase2_codegen.rs` | P2 | `verified` | 247 | `1ff9b480d34c` | 6 end-to-end Phase 2 tests (bit-exact math, traps, cache, multi-core `par_range`, `static inline` helper, `list[Interface]` slice) |
+| `tests/phase2_codegen.rs` | P2 | `verified` | 335 | `d0f316934dec` | 7 end-to-end Phase 2 tests (bit-exact math, traps, cache, multi-core `par_range`, `static inline`, `list[Interface]`, hoisted range proof + BigInt overflow) |
 | `tests/phase3_runtime.rs` | P3 | `verified` | 52 | `8b8e36064cdb` | 2 end-to-end Phase 3 embedded `PyO3`, multi-file `.pys` & `pys_native.json_loads` auto-routing tests |
 | `tests/phase4_tooling.rs` | P4 | `verified` | 162 | `8cc2fdb313fe` | 4 end-to-end Phase 4 `fmt`, self-contained portable `build`, `lsp` hover & incremental `sig_sha256` workspace tests |
 | `tests/comprehensive_frontend_cli.rs` | P4 | `verified` | 382 | `f9520057ad7a` | 14 end-to-end frontend (`E001`–`E012`, pragma, narrowing, `async`, Unicode) & CLI (`--stdin`, `--fix`, `emit-py`, `init`, `fmt`, `schema`, `context`, `docs --llm-full`) tests |
@@ -216,3 +217,5 @@ sha256sum PLAN.md Cargo.toml build.rs README.md llms.txt src/*.rs src/**/*.rs ex
 | `2026-12-18 15:26` | `P4-POSITIONING-COMPARE` | Updated `PLAN.md`, `README.md`, `site/index.html`, `site/docs/index.html`, `PROJECT_INDEX.md` | Added grounded positioning ("TypeScript-style strict Python superset + Shared-HIR toolchain, zero lock-in") and honest ecosystem comparison tables (`Pyright/Mypy/ty`, `Pydantic`, `Numba/Cython/Codon`, `Docker/E2B`, `Mojo`) across Page, Docs, README, and PLAN. | HTML/anchor/JSON-LD audit: **passed**; `cargo test --lib`: **5/5 passed**; zero host paths; Pages: **passed**. |
 | `2026-12-18 15:35` | `P4-AGENT-SKILL` | Created `skills/pystrict/SKILL.md`; updated `README.md`, `site/docs/index.html`, `CHANGELOG.md`, `PROJECT_INDEX.md` | Added portable cross-agent `SKILL.md` (`npx skills add xarhang/pystrict`), documented that AI agents do not need the VS Code extension, and added setup steps to README & Docs portal. | YAML frontmatter + HTML/anchor audit: **passed**; `cargo test --lib`: **5/5 passed**; zero host paths; Pages: **passed**. |
 | `2026-12-18 16:02` | `P4-RELEASE-V0.1.0` | Updated `CHANGELOG.md`, `.github/workflows/release.yml`, `README.md`, `site/docs/index.html`, `PROJECT_INDEX.md`; tagged `v0.1.0` | Promoted `v0.1.0` changelog, enabled automatic release notes in `release.yml`, linked prebuilt release binaries in README & Docs, and published annotated tag `v0.1.0`. | `cargo fmt --check`, HTML audit & `cargo test --lib`: **5/5 passed**; zero host paths. |
+| `2026-12-19 14:15` | `P4-PERF-JSON-PARALLEL` | Created `benchmarks/bench_compare.py`; updated `src/backend_py/transformer.rs`, `src/runtime/native_stdlib.rs`, `src/codegen/compiler.rs`, `src/runtime/executor.rs`, `src/runtime/embedded_py.rs`, `CHANGELOG.md`, `PROJECT_INDEX.md` | Added AOT flat `_pys_val_*` validators + `_PYS_PARSE_CACHE`, single-pass streaming `PyJsonSeed` JSON decoder, and `compile_regions_parallel`. Measured against `CPython`, `Raw C++20`, `Cython`, `Pydantic v2`, `Pyright 1.1.414`, `ty`, `mypy`, `Docker`. | `cargo test`: **87/87 passed**; `clippy -D warnings`: **0**; `parse_json[User]` `--embedded`: **`74.3→16.8 ms`**; cold 4-region: **`4.90→1.52 s`**. |
+| `2026-12-19 14:31` | `P4-PERF-RANGE-HOIST` | Updated `src/codegen/cpp_gen.rs`, `tests/phase2_codegen.rs`, `CHANGELOG.md`, `PROJECT_INDEX.md` | Added `unsigned __int128` pre-loop range-proof overflow hoisting for pure `int64` additive reduction loops (`range` and `par_range` chunks) with checked BigInt overflow fallback and regression tests. | `cargo test`: **88/88 passed**; `clippy -D warnings`: **0**; `sum_sq`: **`1.98→0.80 ms` (`156–170x`)**; `par_sum_sq`: **`0.95 ms` (`134x`)**; cold 4-region: **`1.23 s`**. |

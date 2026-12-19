@@ -166,3 +166,42 @@ pub fn compile_or_load_region(
         compiler_id: cxx.id,
     }))
 }
+
+/// Compile or load multiple C++20 regions concurrently using scoped threads,
+/// preserving input region order. Safe because `compile_or_load_region` writes
+/// to unique `pid.seq` temp paths and atomically renames into `libregion.so`.
+pub fn compile_regions_parallel(
+    regions: &[GeneratedCppRegion],
+    target_cpu: TargetCpu,
+) -> Vec<(crate::codegen::abi::NativeFuncSpec, CompiledArtifact)> {
+    if regions.len() <= 1 {
+        return regions
+            .iter()
+            .filter_map(|r| {
+                compile_or_load_region(r, target_cpu)
+                    .ok()
+                    .flatten()
+                    .map(|art| (r.spec.clone(), art))
+            })
+            .collect();
+    }
+    let results: Vec<Option<(crate::codegen::abi::NativeFuncSpec, CompiledArtifact)>> =
+        std::thread::scope(|s| {
+            let handles: Vec<_> = regions
+                .iter()
+                .map(|r| {
+                    s.spawn(move || {
+                        compile_or_load_region(r, target_cpu)
+                            .ok()
+                            .flatten()
+                            .map(|art| (r.spec.clone(), art))
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().ok().flatten())
+                .collect()
+        });
+    results.into_iter().flatten().collect()
+}

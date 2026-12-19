@@ -1,6 +1,6 @@
 use crate::backend_py::transformer::emit_runtime_python;
 use crate::codegen::bridge::{build_native_bridge, merge_native_bridge_into_python};
-use crate::codegen::compiler::compile_or_load_region;
+use crate::codegen::compiler::compile_regions_parallel;
 use crate::codegen::cpp_gen::generate_cpp_regions;
 use crate::diagnostics::{CheckReport, Severity};
 use crate::frontend::compile_source;
@@ -80,14 +80,9 @@ pub fn execute_file(file: &Path, args: &[String], force_strict: bool) -> Result<
     let analysis = compiled.analysis.unwrap_or_default();
     let transformed = emit_runtime_python(&hir, &source, &compiled.lowered_parse_source);
 
-    // Phase 2 Hybrid Router: compile/load per-region C++20 `.so` artifacts for BOTH `.pys` and `.py`!
+    // Phase 2 Hybrid Router: compile/load per-region C++20 `.so` artifacts in parallel for BOTH `.pys` and `.py`!
     let regions = generate_cpp_regions(&hir, &analysis, &source, &compiled.lowered_parse_source);
-    let mut compiled_pairs = Vec::new();
-    for region in &regions {
-        if let Ok(Some(artifact)) = compile_or_load_region(region, cfg.target_cpu) {
-            compiled_pairs.push((region.spec.clone(), artifact));
-        }
-    }
+    let compiled_pairs = compile_regions_parallel(&regions, cfg.target_cpu);
 
     let bridge = build_native_bridge(&file.display().to_string(), &compiled_pairs);
     let has_native_bridge = !bridge.post_def_bindings.is_empty();

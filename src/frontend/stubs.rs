@@ -7,7 +7,7 @@ use crate::project::cache_db::sha256_hex;
 use crate::project::config::resolve_site_packages;
 use ruff_python_ast::{Expr, Stmt};
 use ruff_text_size::Ranged;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default)]
@@ -23,6 +23,7 @@ pub struct ModuleExportStub {
     pub variables: BTreeMap<String, PysType>,
     pub type_aliases: BTreeMap<String, PysType>,
     pub enums: BTreeMap<String, PysType>,
+    pub function_effects: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// On-demand `.pys` / `.py` / `.pyi` & `.venv` site-packages signature resolver.
@@ -154,7 +155,13 @@ impl StubLoader {
         level: u32,
     ) -> Option<ModuleExportStub> {
         let mut visited = HashSet::new();
-        self.load_module_stub_inner(module_name, level, &mut visited, 0)
+        if let Some(stub) = self.load_module_stub_inner(module_name, level, &mut visited, 0) {
+            return Some(stub);
+        }
+        if level == 0 {
+            return crate::frontend::stdlib_stubs::builtin_stdlib_stub(module_name);
+        }
+        None
     }
 
     fn load_module_stub_inner(
@@ -387,6 +394,54 @@ impl StubLoader {
                     }
                 }
                 _ => {}
+            }
+        }
+
+        // Collect direct + transitive function effects for cross-module @pure/@allow checks
+        let mut mod_aliases: HashMap<String, String> = HashMap::new();
+        for stmt in &parsed.module.body {
+            match stmt {
+                Stmt::Import(imp) => {
+                    for alias in &imp.names {
+                        if let Some(asname) = &alias.asname {
+                            mod_aliases.insert(asname.to_string(), alias.name.to_string());
+                        }
+                    }
+                }
+                Stmt::ImportFrom(imp) => {
+                    if let Some(m) = &imp.module {
+                        for alias in &imp.names {
+                            let bind = alias
+                                .asname
+                                .as_ref()
+                                .map(|a| a.to_string())
+                                .unwrap_or_else(|| alias.name.to_string());
+                            mod_aliases.insert(bind, format!("{m}.{}", alias.name));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for stmt in &parsed.module.body {
+            if let Stmt::FunctionDef(f) = stmt {
+                let mut direct = BTreeSet::new();
+                let mut origins = BTreeMap::new();
+                let mut fn_aliases = mod_aliases.clone();
+                crate::ir::effects::scan_stmts_for_effects(
+                    &f.body,
+                    &mut direct,
+                    &mut origins,
+                    &mut fn_aliases,
+                );
+                let labels: BTreeSet<String> = direct
+                    .into_iter()
+                    .filter(|e| *e != crate::ir::effects::EffectKind::Pure)
+                    .map(|e| e.as_str().to_string())
+                    .collect();
+                if !labels.is_empty() {
+                    stub.function_effects.insert(f.name.to_string(), labels);
+                }
             }
         }
 

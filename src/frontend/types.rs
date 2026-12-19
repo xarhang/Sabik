@@ -114,6 +114,7 @@ pub enum PysType {
     Set(Box<PysType>),
     Dict(Box<PysType>, Box<PysType>),
     Tuple(Vec<PysType>),
+    VarTuple(Box<PysType>),
     Union(Vec<PysType>),
     Callable {
         params: Vec<PysType>,
@@ -211,6 +212,7 @@ impl PysType {
             PysType::Tuple(ts) => {
                 PysType::Tuple(ts.iter().map(|t| t.substitute(bindings)).collect())
             }
+            PysType::VarTuple(t) => PysType::VarTuple(Box::new(t.substitute(bindings))),
             PysType::Union(ts) => {
                 PysType::union(ts.iter().map(|t| t.substitute(bindings)).collect())
             }
@@ -249,6 +251,12 @@ impl PysType {
                     Self::unify_type_vars(p, a, bindings);
                 }
             }
+            (PysType::VarTuple(p), PysType::VarTuple(a)) => Self::unify_type_vars(p, a, bindings),
+            (PysType::VarTuple(p), PysType::Tuple(as_)) => {
+                for a in as_ {
+                    Self::unify_type_vars(p, a, bindings);
+                }
+            }
             (PysType::Awaitable(p), PysType::Awaitable(a)) => Self::unify_type_vars(p, a, bindings),
             (PysType::Union(ps), a) => {
                 for p in ps {
@@ -265,7 +273,9 @@ impl PysType {
     pub fn contains_type_var(&self) -> bool {
         match self {
             PysType::TypeVar(_) => true,
-            PysType::List(t) | PysType::Set(t) | PysType::Awaitable(t) => t.contains_type_var(),
+            PysType::List(t) | PysType::Set(t) | PysType::VarTuple(t) | PysType::Awaitable(t) => {
+                t.contains_type_var()
+            }
             PysType::Dict(k, v) => k.contains_type_var() || v.contains_type_var(),
             PysType::Tuple(ts) | PysType::Union(ts) => ts.iter().any(|t| t.contains_type_var()),
             PysType::Callable { params, ret } => {
@@ -316,6 +326,10 @@ impl PysType {
             }
             (PysType::Tuple(a), PysType::Tuple(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.is_assignable_to(y))
+            }
+            (PysType::VarTuple(a), PysType::VarTuple(b)) => a.is_assignable_to(b),
+            (PysType::Tuple(elems), PysType::VarTuple(t)) => {
+                elems.iter().all(|e| e.is_assignable_to(t))
             }
             // Structural compatibility between two ObjectShapes (interface or inline {k: T})
             (PysType::Object(src), PysType::Object(exp)) => {
@@ -388,6 +402,7 @@ impl PysType {
                     ts.iter().map(|t| t.canonical_python_annotation()).collect();
                 format!("tuple[{}]", inner.join(", "))
             }
+            PysType::VarTuple(t) => format!("tuple[{}, ...]", t.canonical_python_annotation()),
             PysType::Union(ts) => {
                 let inner: Vec<String> =
                     ts.iter().map(|t| t.canonical_python_annotation()).collect();
@@ -569,7 +584,7 @@ impl TypeEnv {
                 VarBinding {
                     ty: PysType::Any,
                     is_explicit_annotation: false,
-                    is_final: true,
+                    is_final: false,
                 },
             );
         }

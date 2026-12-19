@@ -363,41 +363,7 @@ fn cpp_ident(name: &str) -> String {
 }
 
 fn collect_mutated_buffers(stmts: &[Stmt], out: &mut BTreeSet<String>) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::Assign(a) => {
-                for target in &a.targets {
-                    if let Expr::Subscript(s) = target {
-                        if let Expr::Name(n) = s.value.as_ref() {
-                            out.insert(n.id.to_string());
-                        }
-                    }
-                }
-            }
-            Stmt::AugAssign(aa) => {
-                if let Expr::Subscript(s) = aa.target.as_ref() {
-                    if let Expr::Name(n) = s.value.as_ref() {
-                        out.insert(n.id.to_string());
-                    }
-                }
-            }
-            Stmt::If(i) => {
-                collect_mutated_buffers(&i.body, out);
-                for clause in &i.elif_else_clauses {
-                    collect_mutated_buffers(&clause.body, out);
-                }
-            }
-            Stmt::For(f) => {
-                collect_mutated_buffers(&f.body, out);
-                collect_mutated_buffers(&f.orelse, out);
-            }
-            Stmt::While(w) => {
-                collect_mutated_buffers(&w.body, out);
-                collect_mutated_buffers(&w.orelse, out);
-            }
-            _ => {}
-        }
-    }
+    crate::ir::analysis::collect_mutated_buffer_names(stmts, out);
 }
 
 fn emit_struct_def(shape: &ObjectShape) -> String {

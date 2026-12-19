@@ -91,6 +91,8 @@ pub struct HirModule {
     pub call_sites: Vec<HirCallSite>,
     pub imports: Vec<HirImport>,
     pub top_level_vars: BTreeMap<String, PysType>,
+    #[serde(default)]
+    pub imported_fn_effects: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl HirModule {

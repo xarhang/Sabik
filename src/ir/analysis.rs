@@ -55,6 +55,28 @@ pub fn analyze_hir_regions(
     let mut analysis = RegionAnalysis::default();
     let mut diags = Vec::new();
 
+    // Build mutated-buffer parameter map for inter-procedural par_range race checking
+    let mut fn_mutated_params: HashMap<String, Vec<usize>> = HashMap::new();
+    for s in &module.body {
+        if let Stmt::FunctionDef(f) = s {
+            if let Some(hf) = hir.get_function(f.name.as_str()) {
+                let mut mutated = BTreeSet::new();
+                collect_mutated_buffer_names(&f.body, &mut mutated);
+                let indices: Vec<usize> = hf
+                    .sig
+                    .params
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| mutated.contains(&p.name))
+                    .map(|(i, _)| i)
+                    .collect();
+                if !indices.is_empty() {
+                    fn_mutated_params.insert(hf.name.clone(), indices);
+                }
+            }
+        }
+    }
+
     for hf in &hir.functions {
         let fn_effects = effects
             .functions
@@ -76,6 +98,7 @@ pub fn analyze_hir_regions(
                     &hf.name,
                     hf.is_fast_math,
                     &hf.sig.params,
+                    &fn_mutated_params,
                     original_source,
                     &sm,
                     &mut diags,
@@ -183,11 +206,106 @@ pub fn analyze_hir_regions(
     (analysis, diags)
 }
 
+pub(crate) fn collect_mutated_buffer_names(stmts: &[Stmt], out: &mut BTreeSet<String>) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::Assign(a) => {
+                for t in &a.targets {
+                    if let ruff_python_ast::Expr::Subscript(s) = t {
+                        if let ruff_python_ast::Expr::Name(n) = s.value.as_ref() {
+                            out.insert(n.id.to_string());
+                        }
+                    }
+                }
+            }
+            Stmt::AugAssign(aa) => {
+                if let ruff_python_ast::Expr::Subscript(s) = aa.target.as_ref() {
+                    if let ruff_python_ast::Expr::Name(n) = s.value.as_ref() {
+                        out.insert(n.id.to_string());
+                    }
+                }
+            }
+            Stmt::If(i) => {
+                collect_mutated_buffer_names(&i.body, out);
+                for clause in &i.elif_else_clauses {
+                    collect_mutated_buffer_names(&clause.body, out);
+                }
+            }
+            Stmt::For(f) => {
+                collect_mutated_buffer_names(&f.body, out);
+                collect_mutated_buffer_names(&f.orelse, out);
+            }
+            Stmt::While(w) => {
+                collect_mutated_buffer_names(&w.body, out);
+                collect_mutated_buffer_names(&w.orelse, out);
+            }
+            Stmt::With(w) => collect_mutated_buffer_names(&w.body, out),
+            Stmt::Try(t) => {
+                collect_mutated_buffer_names(&t.body, out);
+                for h in &t.handlers {
+                    let ruff_python_ast::ExceptHandler::ExceptHandler(eh) = h;
+                    collect_mutated_buffer_names(&eh.body, out);
+                }
+                collect_mutated_buffer_names(&t.orelse, out);
+                collect_mutated_buffer_names(&t.finalbody, out);
+            }
+            Stmt::Match(m) => {
+                for c in &m.cases {
+                    collect_mutated_buffer_names(&c.body, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn is_min_max_reduction(target_name: &str, value: &Expr) -> bool {
+    let Expr::Call(c) = value else {
+        return false;
+    };
+    let Expr::Name(fn_n) = c.func.as_ref() else {
+        return false;
+    };
+    if !matches!(fn_n.id.as_str(), "min" | "max") || c.arguments.args.len() != 2 {
+        return false;
+    }
+    matches!(&c.arguments.args[0], Expr::Name(n) if n.id.as_str() == target_name)
+        || matches!(&c.arguments.args[1], Expr::Name(n) if n.id.as_str() == target_name)
+}
+
+fn is_if_min_max_assign(if_s: &ruff_python_ast::StmtIf) -> Option<String> {
+    if !if_s.elif_else_clauses.is_empty() || if_s.body.len() != 1 {
+        return None;
+    }
+    let Stmt::Assign(a) = &if_s.body[0] else {
+        return None;
+    };
+    if a.targets.len() != 1 {
+        return None;
+    }
+    let Expr::Name(tn) = &a.targets[0] else {
+        return None;
+    };
+    let Expr::Compare(cmp) = if_s.test.as_ref() else {
+        return None;
+    };
+    if cmp.ops.len() == 1 && cmp.operands.len() == 2 {
+        let lhs_is_t = matches!(&cmp.operands[0], Expr::Name(n) if n.id.as_str() == tn.id.as_str());
+        let rhs_is_t = matches!(&cmp.operands[1], Expr::Name(n) if n.id.as_str() == tn.id.as_str());
+        if lhs_is_t || rhs_is_t {
+            return Some(tn.id.to_string());
+        }
+    }
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
 fn verify_par_range_in_stmts(
     stmts: &[Stmt],
     fn_name: &str,
     is_fast_math: bool,
     params: &[crate::frontend::types::ParamSig],
+    fn_mutated_params: &HashMap<String, Vec<usize>>,
     source: &str,
     sm: &SourceMap,
     diags: &mut Vec<Diagnostic>,
@@ -197,17 +315,24 @@ fn verify_par_range_in_stmts(
         .filter(|p| p.ty == PysType::Float)
         .map(|p| p.name.clone())
         .collect();
+    let mut outer_vars: BTreeSet<String> = params.iter().map(|p| p.name.clone()).collect();
 
     for stmt in stmts {
         match stmt {
             Stmt::AnnAssign(aa) => {
                 if let Expr::Name(n) = aa.target.as_ref() {
+                    outer_vars.insert(n.id.to_string());
                     if matches!(aa.annotation.as_ref(), Expr::Name(t) if t.id.as_str() == "float") {
                         outer_floats.insert(n.id.to_string());
                     }
                 }
             }
             Stmt::Assign(a) => {
+                for target in &a.targets {
+                    if let Expr::Name(n) = target {
+                        outer_vars.insert(n.id.to_string());
+                    }
+                }
                 if matches!(a.value.as_ref(), Expr::NumberLiteral(nl) if matches!(nl.value, ruff_python_ast::Number::Float(_)))
                 {
                     for target in &a.targets {
@@ -240,8 +365,11 @@ fn verify_par_range_in_stmts(
                         fn_name,
                         is_fast_math,
                         &outer_floats,
+                        &outer_vars,
+                        fn_mutated_params,
                         &mut locals,
                         &mut inner_ranges,
+                        None,
                         source,
                         sm,
                         diags,
@@ -252,6 +380,94 @@ fn verify_par_range_in_stmts(
                         fn_name,
                         is_fast_math,
                         params,
+                        fn_mutated_params,
+                        source,
+                        sm,
+                        diags,
+                    );
+                }
+            }
+            Stmt::If(if_s) => {
+                verify_par_range_in_stmts(
+                    &if_s.body,
+                    fn_name,
+                    is_fast_math,
+                    params,
+                    fn_mutated_params,
+                    source,
+                    sm,
+                    diags,
+                );
+                for clause in &if_s.elif_else_clauses {
+                    verify_par_range_in_stmts(
+                        &clause.body,
+                        fn_name,
+                        is_fast_math,
+                        params,
+                        fn_mutated_params,
+                        source,
+                        sm,
+                        diags,
+                    );
+                }
+            }
+            Stmt::While(w) => {
+                verify_par_range_in_stmts(
+                    &w.body,
+                    fn_name,
+                    is_fast_math,
+                    params,
+                    fn_mutated_params,
+                    source,
+                    sm,
+                    diags,
+                );
+            }
+            Stmt::Match(m) => {
+                for c in &m.cases {
+                    verify_par_range_in_stmts(
+                        &c.body,
+                        fn_name,
+                        is_fast_math,
+                        params,
+                        fn_mutated_params,
+                        source,
+                        sm,
+                        diags,
+                    );
+                }
+            }
+            Stmt::With(w) => {
+                verify_par_range_in_stmts(
+                    &w.body,
+                    fn_name,
+                    is_fast_math,
+                    params,
+                    fn_mutated_params,
+                    source,
+                    sm,
+                    diags,
+                );
+            }
+            Stmt::Try(t) => {
+                verify_par_range_in_stmts(
+                    &t.body,
+                    fn_name,
+                    is_fast_math,
+                    params,
+                    fn_mutated_params,
+                    source,
+                    sm,
+                    diags,
+                );
+                for h in &t.handlers {
+                    let ruff_python_ast::ExceptHandler::ExceptHandler(eh) = h;
+                    verify_par_range_in_stmts(
+                        &eh.body,
+                        fn_name,
+                        is_fast_math,
+                        params,
+                        fn_mutated_params,
                         source,
                         sm,
                         diags,
@@ -300,8 +516,11 @@ fn check_par_body(
     fn_name: &str,
     is_fast_math: bool,
     outer_floats: &BTreeSet<String>,
+    outer_vars: &BTreeSet<String>,
+    fn_mutated_params: &HashMap<String, Vec<usize>>,
     locals: &mut BTreeSet<String>,
     inner_ranges: &mut HashMap<String, String>,
+    allowed_reduction_var: Option<&str>,
     source: &str,
     sm: &SourceMap,
     diags: &mut Vec<Diagnostic>,
@@ -312,7 +531,27 @@ fn check_par_body(
                 for target in &a.targets {
                     match target {
                         Expr::Name(n) => {
-                            locals.insert(n.id.to_string());
+                            let vname = n.id.as_str();
+                            if outer_vars.contains(vname) && !locals.contains(vname) {
+                                let ok_red = is_min_max_reduction(vname, &a.value)
+                                    || allowed_reduction_var == Some(vname);
+                                if !ok_red {
+                                    let pos =
+                                        sm.byte_to_pos(source, usize::from(n.range().start()));
+                                    diags.push(Diagnostic::error(
+                                        pos.line,
+                                        pos.column,
+                                        ErrorCode::E012,
+                                        format!(
+                                            "Parallel safety error in '{}': shared outer variable '{}' cannot be overwritten inside par_range",
+                                            fn_name, vname
+                                        ),
+                                        Some("Use a loop-local variable, `+=`/`min`/`max` reduction, or replace `par_range` with `range`".to_string()),
+                                    ));
+                                }
+                            } else {
+                                locals.insert(vname.to_string());
+                            }
                         }
                         Expr::Subscript(s) => {
                             // Allow `out[i] = ...` (1D) or `out[i * cols + j] = ...` (2D row-disjoint)
@@ -403,8 +642,11 @@ fn check_par_body(
                     fn_name,
                     is_fast_math,
                     outer_floats,
+                    outer_vars,
+                    fn_mutated_params,
                     locals,
                     inner_ranges,
+                    allowed_reduction_var,
                     source,
                     sm,
                     diags,
@@ -414,14 +656,18 @@ fn check_par_body(
                 }
             }
             Stmt::If(if_s) => {
+                let red_var = is_if_min_max_assign(if_s);
                 check_par_body(
                     &if_s.body,
                     induction,
                     fn_name,
                     is_fast_math,
                     outer_floats,
+                    outer_vars,
+                    fn_mutated_params,
                     locals,
                     inner_ranges,
+                    red_var.as_deref().or(allowed_reduction_var),
                     source,
                     sm,
                     diags,
@@ -433,8 +679,99 @@ fn check_par_body(
                         fn_name,
                         is_fast_math,
                         outer_floats,
+                        outer_vars,
+                        fn_mutated_params,
                         locals,
                         inner_ranges,
+                        allowed_reduction_var,
+                        source,
+                        sm,
+                        diags,
+                    );
+                }
+            }
+            Stmt::While(w) => {
+                check_par_body(
+                    &w.body,
+                    induction,
+                    fn_name,
+                    is_fast_math,
+                    outer_floats,
+                    outer_vars,
+                    fn_mutated_params,
+                    locals,
+                    inner_ranges,
+                    allowed_reduction_var,
+                    source,
+                    sm,
+                    diags,
+                );
+            }
+            Stmt::Match(m) => {
+                for c in &m.cases {
+                    check_par_body(
+                        &c.body,
+                        induction,
+                        fn_name,
+                        is_fast_math,
+                        outer_floats,
+                        outer_vars,
+                        fn_mutated_params,
+                        locals,
+                        inner_ranges,
+                        allowed_reduction_var,
+                        source,
+                        sm,
+                        diags,
+                    );
+                }
+            }
+            Stmt::With(w) => {
+                check_par_body(
+                    &w.body,
+                    induction,
+                    fn_name,
+                    is_fast_math,
+                    outer_floats,
+                    outer_vars,
+                    fn_mutated_params,
+                    locals,
+                    inner_ranges,
+                    allowed_reduction_var,
+                    source,
+                    sm,
+                    diags,
+                );
+            }
+            Stmt::Try(t) => {
+                check_par_body(
+                    &t.body,
+                    induction,
+                    fn_name,
+                    is_fast_math,
+                    outer_floats,
+                    outer_vars,
+                    fn_mutated_params,
+                    locals,
+                    inner_ranges,
+                    allowed_reduction_var,
+                    source,
+                    sm,
+                    diags,
+                );
+                for h in &t.handlers {
+                    let ruff_python_ast::ExceptHandler::ExceptHandler(eh) = h;
+                    check_par_body(
+                        &eh.body,
+                        induction,
+                        fn_name,
+                        is_fast_math,
+                        outer_floats,
+                        outer_vars,
+                        fn_mutated_params,
+                        locals,
+                        inner_ranges,
+                        allowed_reduction_var,
                         source,
                         sm,
                         diags,
@@ -442,8 +779,32 @@ fn check_par_body(
                 }
             }
             Stmt::Expr(e) => {
-                // Disallow mutating list methods like `.append(...)` on shared containers inside par_range
+                // Disallow mutating list methods like `.append(...)` AND helper calls that mutate shared buffers
                 if let Expr::Call(c) = e.value.as_ref() {
+                    if let Expr::Name(callee_n) = c.func.as_ref() {
+                        if let Some(mut_idxs) = fn_mutated_params.get(callee_n.id.as_str()) {
+                            for &idx in mut_idxs {
+                                if let Some(Expr::Name(arg_n)) = c.arguments.args.get(idx) {
+                                    if outer_vars.contains(arg_n.id.as_str())
+                                        && !locals.contains(arg_n.id.as_str())
+                                    {
+                                        let pos =
+                                            sm.byte_to_pos(source, usize::from(c.range().start()));
+                                        diags.push(Diagnostic::error(
+                                            pos.line,
+                                            pos.column,
+                                            ErrorCode::E012,
+                                            format!(
+                                                "Parallel safety error in '{}': helper '{}()' mutates shared buffer '{}' inside par_range",
+                                                fn_name, callee_n.id, arg_n.id
+                                            ),
+                                            Some("Inline disjoint `out[i] = ...` writes or replace `par_range` with `range`".to_string()),
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if let Expr::Attribute(attr) = c.func.as_ref() {
                         if matches!(
                             attr.attr.as_str(),

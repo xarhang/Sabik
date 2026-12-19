@@ -1,5 +1,9 @@
 use crate::diagnostics::{Diagnostic, ErrorCode, FixPatch};
-use crate::frontend::stubs::StubLoader;
+use crate::frontend::match_check::{
+    check_match_exhaustiveness, collect_pattern_bindings, narrow_subject_for_pattern,
+};
+use crate::frontend::narrowing::extract_narrowing;
+use crate::frontend::stubs::{ModuleExportStub, StubLoader};
 use crate::frontend::types::{
     FieldSig, FunctionSig, LiteralValue, MethodKind, ObjectShape, ParamSig, ProtocolShape, PysType,
     TypeEnv, VarBinding,
@@ -10,7 +14,7 @@ use crate::ir::hir::{
 };
 use crate::project::cache_db::{compute_transitive_key, sha256_hex};
 use crate::source_map::SourceMap;
-use ruff_python_ast::{self as ast, CmpOp, Expr, ModModule, Operator, Stmt, UnaryOp};
+use ruff_python_ast::{self as ast, Expr, ModModule, Operator, Stmt, UnaryOp};
 use ruff_text_size::Ranged;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -46,6 +50,9 @@ pub fn check_and_build_hir(
         current_fn_return_types: Vec::new(),
         active_type_params: Vec::new(),
         current_fn_expected_ret: None,
+        imported_fn_effects: BTreeMap::new(),
+        module_stubs: BTreeMap::new(),
+        exhaustive_match_starts: HashSet::new(),
     };
     let hir = checker.run(module);
     (hir, checker.diags)
@@ -74,6 +81,9 @@ struct TypeChecker<'a> {
     current_fn_return_types: Vec<(PysType, usize)>,
     active_type_params: Vec<String>,
     current_fn_expected_ret: Option<PysType>,
+    imported_fn_effects: BTreeMap<String, BTreeSet<String>>,
+    module_stubs: BTreeMap<String, ModuleExportStub>,
+    exhaustive_match_starts: HashSet<u32>,
 }
 
 impl<'a> TypeChecker<'a> {
@@ -109,7 +119,7 @@ impl<'a> TypeChecker<'a> {
                                         VarBinding {
                                             ty: PysType::TypeVar(lhs_name.id.to_string()),
                                             is_explicit_annotation: true,
-                                            is_final: true,
+                                            is_final: false,
                                         },
                                     );
                                 } else if matches!(call.func.as_ref(), Expr::Name(n) if n.id.as_str() == "NewType")
@@ -237,6 +247,7 @@ impl<'a> TypeChecker<'a> {
             call_sites: self.call_sites.clone(),
             imports: self.imports.clone(),
             top_level_vars: self.top_level_vars.clone(),
+            imported_fn_effects: self.imported_fn_effects.clone(),
         }
     }
 
@@ -253,7 +264,26 @@ impl<'a> TypeChecker<'a> {
                 .unwrap_or_else(|| mod_name.split('.').next().unwrap_or(&mod_name).to_string());
             if let Some(stub) = self.stub_loader.load_module_stub(&mod_name) {
                 self.imported_sig_hashes
-                    .insert(mod_name.clone(), stub.sig_sha256);
+                    .insert(mod_name.clone(), stub.sig_sha256.clone());
+                for (fname, effs) in &stub.function_effects {
+                    self.imported_fn_effects
+                        .insert(format!("{bind_name}.{fname}"), effs.clone());
+                    self.imported_fn_effects
+                        .insert(format!("{mod_name}.{fname}"), effs.clone());
+                }
+                for (cname, attrs) in &stub.classes {
+                    self.env
+                        .classes
+                        .entry(cname.clone())
+                        .or_insert_with(|| attrs.clone());
+                }
+                for (cname, ms) in &stub.class_methods {
+                    self.env
+                        .class_methods
+                        .entry(cname.clone())
+                        .or_insert_with(|| ms.clone());
+                }
+                self.module_stubs.insert(mod_name.clone(), stub);
             }
             self.env.define(
                 bind_name,
@@ -303,6 +333,9 @@ impl<'a> TypeChecker<'a> {
             imported_names.push(orig.clone());
 
             if let Some(st) = &stub {
+                if let Some(effs) = st.function_effects.get(&orig) {
+                    self.imported_fn_effects.insert(bind.clone(), effs.clone());
+                }
                 if let Some(fn_sig) = st.functions.get(&orig) {
                     let mut resolved_sig = fn_sig.clone();
                     for p in &mut resolved_sig.params {
@@ -489,6 +522,7 @@ impl<'a> TypeChecker<'a> {
             PysType::Tuple(ts) => {
                 PysType::Tuple(ts.iter().map(|t| self.resolve_imported_type(t)).collect())
             }
+            PysType::VarTuple(t) => PysType::VarTuple(Box::new(self.resolve_imported_type(t))),
             PysType::Union(ts) => {
                 PysType::union(ts.iter().map(|t| self.resolve_imported_type(t)).collect())
             }
@@ -1207,6 +1241,30 @@ impl<'a> TypeChecker<'a> {
                     ));
                 }
             }
+            // Definite-return verification: non-None/non-Any functions must return on every path
+            if !matches!(
+                expected_ret,
+                PysType::NoneType | PysType::Any | PysType::Unknown | PysType::Never
+            ) && !is_stub_body(&f.body)
+                && !stmts_always_return(&f.body, &self.exhaustive_match_starts)
+            {
+                let pos = self
+                    .sm
+                    .byte_to_pos(self.source, usize::from(f.range().start()));
+                self.diags.push(Diagnostic::error(
+                    pos.line,
+                    pos.column,
+                    ErrorCode::E001,
+                    format!(
+                        "Function '{}' with return type '{}' may exit without returning a value",
+                        fn_name, expected_ret
+                    ),
+                    Some(
+                        "Add a return statement on every branch or widen return type with `| None`"
+                            .to_string(),
+                    ),
+                ));
+            }
         }
 
         let start_byte = usize::from(f.range().start());
@@ -1244,6 +1302,7 @@ impl<'a> TypeChecker<'a> {
     fn check_stmt(&mut self, stmt: &Stmt, is_top_level: bool) {
         match stmt {
             Stmt::AnnAssign(aa) => {
+                let is_final_ann = is_final_type_expr(&aa.annotation);
                 let declared = self.resolve_type_expr(&aa.annotation);
                 if let Some(val) = &aa.value {
                     let val_ty = self.infer_expr(val, Some(&declared));
@@ -1258,6 +1317,25 @@ impl<'a> TypeChecker<'a> {
                 }
                 if let Expr::Name(n) = aa.target.as_ref() {
                     let name = n.id.to_string();
+                    if self.strict_mode {
+                        if let Some(existing) = self.env.lookup_current_scope(&name) {
+                            if existing.is_final {
+                                let pos = self
+                                    .sm
+                                    .byte_to_pos(self.source, usize::from(n.range().start()));
+                                self.diags.push(Diagnostic::error(
+                                    pos.line,
+                                    pos.column,
+                                    ErrorCode::E002,
+                                    format!("Cannot reassign Final variable '{}'", name),
+                                    Some(
+                                        "Remove `Final` annotation or declare a new variable"
+                                            .to_string(),
+                                    ),
+                                ));
+                            }
+                        }
+                    }
                     if is_top_level {
                         self.top_level_vars.insert(name.clone(), declared.clone());
                     }
@@ -1266,7 +1344,7 @@ impl<'a> TypeChecker<'a> {
                         VarBinding {
                             ty: declared,
                             is_explicit_annotation: true,
-                            is_final: false,
+                            is_final: is_final_ann,
                         },
                     );
                 }
@@ -1310,6 +1388,25 @@ impl<'a> TypeChecker<'a> {
                 let rhs_ty = self.infer_expr(&aa.value, None);
                 let lhs_ty = self.infer_expr(&aa.target, None);
                 if self.strict_mode {
+                    if let Expr::Name(n) = aa.target.as_ref() {
+                        if let Some(existing) = self.env.lookup(n.id.as_str()) {
+                            if existing.is_final {
+                                let pos = self
+                                    .sm
+                                    .byte_to_pos(self.source, usize::from(aa.range().start()));
+                                self.diags.push(Diagnostic::error(
+                                    pos.line,
+                                    pos.column,
+                                    ErrorCode::E002,
+                                    format!("Cannot reassign Final variable '{}'", n.id),
+                                    Some(
+                                        "Remove `Final` annotation or use a mutable variable"
+                                            .to_string(),
+                                    ),
+                                ));
+                            }
+                        }
+                    }
                     let res =
                         self.check_binop(&lhs_ty, aa.op, &rhs_ty, usize::from(aa.range().start()));
                     if !res.is_assignable_to(&lhs_ty)
@@ -1342,18 +1439,10 @@ impl<'a> TypeChecker<'a> {
             }
             Stmt::If(if_stmt) => {
                 self.infer_expr(&if_stmt.test, None);
-                // Detect `if x is not None:` or `if isinstance(x, T):` narrowing
-                let narrowed_pos = self.extract_is_not_none_var(&if_stmt.test).or_else(|| {
-                    self.extract_isinstance_narrow(&if_stmt.test)
-                        .map(|(v, t, _)| (v, t))
-                });
-                let narrowed_neg = self.extract_is_none_var(&if_stmt.test).or_else(|| {
-                    self.extract_isinstance_narrow(&if_stmt.test)
-                        .map(|(v, _, rem)| (v, rem))
-                });
+                let facts = extract_narrowing(&if_stmt.test, &self.env);
 
                 self.env.push_scope();
-                if let Some((var, narrowed_ty)) = &narrowed_pos {
+                for (var, narrowed_ty) in &facts.when_true {
                     self.env.define(
                         var.clone(),
                         VarBinding {
@@ -1368,13 +1457,11 @@ impl<'a> TypeChecker<'a> {
                 }
                 self.env.pop_scope();
 
-                // Early-return narrowing: `if x is None: return ...` narrows `x` in remaining scope
-                let body_always_returns = if_stmt
-                    .body
-                    .last()
-                    .is_some_and(|s| matches!(s, Stmt::Return(_) | Stmt::Raise(_)));
+                // Early-return narrowing: `if x is None: return ...` / `if not isinstance(x, T): return`
+                let body_always_returns =
+                    stmts_always_return(&if_stmt.body, &self.exhaustive_match_starts);
                 if body_always_returns && if_stmt.elif_else_clauses.is_empty() {
-                    if let Some((var, narrowed_ty)) = &narrowed_neg {
+                    for (var, narrowed_ty) in &facts.when_false {
                         self.env.define(
                             var.clone(),
                             VarBinding {
@@ -1386,13 +1473,28 @@ impl<'a> TypeChecker<'a> {
                     }
                 }
 
+                let mut prev_neg = facts.when_false;
                 for clause in &if_stmt.elif_else_clauses {
-                    if let Some(t) = &clause.test {
+                    let clause_facts = if let Some(t) = &clause.test {
                         self.infer_expr(t, None);
-                    }
+                        Some(extract_narrowing(t, &self.env))
+                    } else {
+                        None
+                    };
                     self.env.push_scope();
-                    if clause.test.is_none() {
-                        if let Some((var, narrowed_ty)) = &narrowed_neg {
+                    if let Some(cf) = &clause_facts {
+                        for (var, narrowed_ty) in &cf.when_true {
+                            self.env.define(
+                                var.clone(),
+                                VarBinding {
+                                    ty: narrowed_ty.clone(),
+                                    is_explicit_annotation: false,
+                                    is_final: false,
+                                },
+                            );
+                        }
+                    } else {
+                        for (var, narrowed_ty) in &prev_neg {
                             self.env.define(
                                 var.clone(),
                                 VarBinding {
@@ -1407,6 +1509,9 @@ impl<'a> TypeChecker<'a> {
                         self.check_stmt(s, false);
                     }
                     self.env.pop_scope();
+                    if let Some(cf) = clause_facts {
+                        prev_neg.extend(cf.when_false);
+                    }
                 }
             }
             Stmt::For(f) => {
@@ -1502,9 +1607,65 @@ impl<'a> TypeChecker<'a> {
                 }
             }
             Stmt::Match(m) => {
-                self.infer_expr(&m.subject, None);
+                let subj_ty = self.infer_expr(&m.subject, None);
+                let subj_var = match m.subject.as_ref() {
+                    Expr::Name(n) => Some(n.id.to_string()),
+                    _ => None,
+                };
+                if check_match_exhaustiveness(
+                    m,
+                    &subj_ty,
+                    &self.env,
+                    self.strict_mode,
+                    self.source,
+                    &self.sm,
+                    &mut self.diags,
+                ) {
+                    self.exhaustive_match_starts
+                        .insert(u32::from(m.range().start()));
+                }
                 for case in &m.cases {
                     self.env.push_scope();
+                    let mut bindings = Vec::new();
+                    collect_pattern_bindings(&case.pattern, &subj_ty, &self.env, &mut bindings);
+                    for (name, ty) in bindings {
+                        self.env.define(
+                            name,
+                            VarBinding {
+                                ty,
+                                is_explicit_annotation: false,
+                                is_final: false,
+                            },
+                        );
+                    }
+                    if let Some(sv) = &subj_var {
+                        let narrowed =
+                            narrow_subject_for_pattern(&case.pattern, &subj_ty, &self.env);
+                        if narrowed != subj_ty {
+                            self.env.define(
+                                sv.clone(),
+                                VarBinding {
+                                    ty: narrowed,
+                                    is_explicit_annotation: false,
+                                    is_final: false,
+                                },
+                            );
+                        }
+                    }
+                    if let Some(guard) = &case.guard {
+                        self.infer_expr(guard, None);
+                        let gfacts = extract_narrowing(guard, &self.env);
+                        for (v, t) in gfacts.when_true {
+                            self.env.define(
+                                v,
+                                VarBinding {
+                                    ty: t,
+                                    is_explicit_annotation: false,
+                                    is_final: false,
+                                },
+                            );
+                        }
+                    }
                     for s in &case.body {
                         self.check_stmt(s, false);
                     }
@@ -1515,6 +1676,17 @@ impl<'a> TypeChecker<'a> {
                 self.infer_expr(&a.test, None);
                 if let Some(msg) = &a.msg {
                     self.infer_expr(msg, None);
+                }
+                let facts = extract_narrowing(&a.test, &self.env);
+                for (var, narrowed_ty) in facts.when_true {
+                    self.env.define(
+                        var,
+                        VarBinding {
+                            ty: narrowed_ty,
+                            is_explicit_annotation: false,
+                            is_final: false,
+                        },
+                    );
                 }
             }
             Stmt::Raise(r) => {
@@ -1539,12 +1711,26 @@ impl<'a> TypeChecker<'a> {
                 );
             }
             Expr::Tuple(t) => {
+                let elem_fallback = match elem_ty {
+                    PysType::List(t) | PysType::Set(t) | PysType::VarTuple(t) => (**t).clone(),
+                    PysType::Tuple(ts) => PysType::union(ts.clone()),
+                    _ => PysType::Any,
+                };
                 for (i, elt) in t.elts.iter().enumerate() {
-                    let sub_ty = match elem_ty {
-                        PysType::Tuple(ts) => ts.get(i).cloned().unwrap_or(PysType::Any),
-                        _ => PysType::Any,
-                    };
-                    self.bind_loop_target(elt, &sub_ty);
+                    if let Expr::Starred(st) = elt {
+                        self.bind_loop_target(
+                            &st.value,
+                            &PysType::List(Box::new(elem_fallback.clone())),
+                        );
+                    } else {
+                        let sub_ty = match elem_ty {
+                            PysType::Tuple(ts) => {
+                                ts.get(i).cloned().unwrap_or_else(|| elem_fallback.clone())
+                            }
+                            _ => elem_fallback.clone(),
+                        };
+                        self.bind_loop_target(elt, &sub_ty);
+                    }
                 }
             }
             _ => {}
@@ -1562,7 +1748,16 @@ impl<'a> TypeChecker<'a> {
             Expr::Name(n) => {
                 let name = n.id.to_string();
                 if let Some(existing) = self.env.lookup_current_scope(&name).cloned() {
-                    if self.strict_mode && !val_ty.is_assignable_to(&existing.ty) {
+                    if self.strict_mode && existing.is_final {
+                        let pos = self.sm.byte_to_pos(self.source, val_byte);
+                        self.diags.push(Diagnostic::error(
+                            pos.line,
+                            pos.column,
+                            ErrorCode::E002,
+                            format!("Cannot reassign Final variable '{}'", name),
+                            Some("Remove `Final` annotation or declare a new variable".to_string()),
+                        ));
+                    } else if self.strict_mode && !val_ty.is_assignable_to(&existing.ty) {
                         let pos = self.sm.byte_to_pos(self.source, val_byte);
                         self.diags.push(Diagnostic::error(
                             pos.line,
@@ -1593,12 +1788,28 @@ impl<'a> TypeChecker<'a> {
                 }
             }
             Expr::Tuple(t) => {
+                let elem_fallback = match val_ty {
+                    PysType::List(t) | PysType::Set(t) | PysType::VarTuple(t) => (**t).clone(),
+                    PysType::Tuple(ts) => PysType::union(ts.clone()),
+                    _ => PysType::Any,
+                };
                 for (i, elt) in t.elts.iter().enumerate() {
-                    let sub_ty = match val_ty {
-                        PysType::Tuple(ts) => ts.get(i).cloned().unwrap_or(PysType::Any),
-                        _ => PysType::Any,
-                    };
-                    self.bind_assign_target(elt, &sub_ty, is_top_level, val_byte);
+                    if let Expr::Starred(st) = elt {
+                        self.bind_assign_target(
+                            &st.value,
+                            &PysType::List(Box::new(elem_fallback.clone())),
+                            is_top_level,
+                            val_byte,
+                        );
+                    } else {
+                        let sub_ty = match val_ty {
+                            PysType::Tuple(ts) => {
+                                ts.get(i).cloned().unwrap_or_else(|| elem_fallback.clone())
+                            }
+                            _ => elem_fallback.clone(),
+                        };
+                        self.bind_assign_target(elt, &sub_ty, is_top_level, val_byte);
+                    }
                 }
             }
             _ => {}
@@ -1789,19 +2000,52 @@ impl<'a> TypeChecker<'a> {
                         PysType::List(Box::new(PysType::Any))
                     }
                 } else {
-                    let elem_tys: Vec<PysType> =
-                        l.elts.iter().map(|e| self.infer_expr(e, None)).collect();
+                    let elem_tys: Vec<PysType> = l
+                        .elts
+                        .iter()
+                        .map(|e| match e {
+                            Expr::Starred(st) => {
+                                let it = self.infer_expr(&st.value, None);
+                                self.iter_elem_type(&it)
+                            }
+                            other => self.infer_expr(other, None),
+                        })
+                        .collect();
                     PysType::List(Box::new(PysType::union(elem_tys)))
                 }
             }
             Expr::Set(s) => {
-                let elem_tys: Vec<PysType> =
-                    s.elts.iter().map(|e| self.infer_expr(e, None)).collect();
+                let elem_tys: Vec<PysType> = s
+                    .elts
+                    .iter()
+                    .map(|e| match e {
+                        Expr::Starred(st) => {
+                            let it = self.infer_expr(&st.value, None);
+                            self.iter_elem_type(&it)
+                        }
+                        other => self.infer_expr(other, None),
+                    })
+                    .collect();
                 PysType::Set(Box::new(PysType::union(elem_tys)))
             }
             Expr::Tuple(t) => {
-                let ts = t.elts.iter().map(|e| self.infer_expr(e, None)).collect();
-                PysType::Tuple(ts)
+                let has_star = t.elts.iter().any(|e| matches!(e, Expr::Starred(_)));
+                let ts: Vec<PysType> = t
+                    .elts
+                    .iter()
+                    .map(|e| match e {
+                        Expr::Starred(st) => {
+                            let it = self.infer_expr(&st.value, None);
+                            self.iter_elem_type(&it)
+                        }
+                        other => self.infer_expr(other, None),
+                    })
+                    .collect();
+                if has_star {
+                    PysType::VarTuple(Box::new(PysType::union(ts)))
+                } else {
+                    PysType::Tuple(ts)
+                }
             }
             Expr::Dict(d) => {
                 if let Some(PysType::Object(exp_shape)) = expected {
@@ -1814,8 +2058,8 @@ impl<'a> TypeChecker<'a> {
                 let mut v_tys = Vec::new();
                 for item in &d.items {
                     let vt = self.infer_expr(&item.value, None);
-                    v_tys.push(vt.clone());
                     if let Some(k) = &item.key {
+                        v_tys.push(vt.clone());
                         let kt = self.infer_expr(k, None);
                         k_tys.push(kt);
                         if let Expr::StringLiteral(sl) = k {
@@ -1829,7 +2073,24 @@ impl<'a> TypeChecker<'a> {
                             all_str_keys = false;
                         }
                     } else {
+                        // Dict unpacking `{**other}`
                         all_str_keys = false;
+                        match vt {
+                            PysType::Dict(dk, dv) => {
+                                k_tys.push(*dk);
+                                v_tys.push(*dv);
+                            }
+                            PysType::Object(sh) => {
+                                k_tys.push(PysType::Str);
+                                for f in sh.fields {
+                                    v_tys.push(f.ty);
+                                }
+                            }
+                            _ => {
+                                k_tys.push(PysType::Any);
+                                v_tys.push(PysType::Any);
+                            }
+                        }
                     }
                 }
                 if all_str_keys {
@@ -1907,6 +2168,35 @@ impl<'a> TypeChecker<'a> {
                             PysType::List(t)
                         } else {
                             *t
+                        }
+                    }
+                    PysType::VarTuple(t) => {
+                        if is_slice {
+                            PysType::VarTuple(t)
+                        } else {
+                            *t
+                        }
+                    }
+                    PysType::Tuple(ts) => {
+                        if is_slice {
+                            PysType::VarTuple(Box::new(PysType::union(ts)))
+                        } else if let Expr::NumberLiteral(nl) = s.slice.as_ref() {
+                            if let ruff_python_ast::Number::Int(i) = &nl.value {
+                                if let Some(idx) = i.as_i64() {
+                                    let norm = if idx < 0 {
+                                        (ts.len() as i64 + idx) as usize
+                                    } else {
+                                        idx as usize
+                                    };
+                                    ts.get(norm).cloned().unwrap_or(PysType::Any)
+                                } else {
+                                    PysType::union(ts)
+                                }
+                            } else {
+                                PysType::union(ts)
+                            }
+                        } else {
+                            PysType::union(ts)
                         }
                     }
                     PysType::I64Array => {
@@ -2027,9 +2317,19 @@ impl<'a> TypeChecker<'a> {
                             return t.clone();
                         }
                     }
-                    PysType::Module(mname) if mname == "math" => {
-                        if matches!(a.attr.as_str(), "pi" | "e" | "tau" | "inf" | "nan") {
+                    PysType::Module(mname) => {
+                        if mname == "math"
+                            && matches!(a.attr.as_str(), "pi" | "e" | "tau" | "inf" | "nan")
+                        {
                             return PysType::Float;
+                        }
+                        if let Some(st) = self.module_stubs.get(&mname) {
+                            if let Some(vty) = st.variables.get(a.attr.as_str()) {
+                                return vty.clone();
+                            }
+                            if st.classes.contains_key(a.attr.as_str()) {
+                                return PysType::Class(a.attr.to_string());
+                            }
                         }
                     }
                     _ => {}
@@ -2124,7 +2424,7 @@ impl<'a> TypeChecker<'a> {
 
     fn iter_elem_type(&self, it: &PysType) -> PysType {
         match it {
-            PysType::List(t) | PysType::Set(t) => (**t).clone(),
+            PysType::List(t) | PysType::Set(t) | PysType::VarTuple(t) => (**t).clone(),
             PysType::Tuple(ts) => PysType::union(ts.clone()),
             PysType::Dict(k, _) => (**k).clone(),
             PysType::Str => PysType::Str,
@@ -2507,8 +2807,24 @@ impl<'a> TypeChecker<'a> {
             let receiver_ty = self.infer_expr(&attr.value, None);
             let mname = attr.attr.as_str();
 
-            // `math.*` stdlib return types
+            // Module attribute calls (`math.sqrt(x)`, `os.getcwd()`, `io_mod.read_secret()`)
             if let PysType::Module(m) = &receiver_ty {
+                let qualified = format!("{m}.{mname}");
+                self.current_fn_callees.insert(qualified);
+                if let Some(stub_sig) = self
+                    .module_stubs
+                    .get(m)
+                    .and_then(|st| st.functions.get(mname))
+                    .cloned()
+                {
+                    for arg in &c.arguments.args {
+                        self.infer_expr(arg, None);
+                    }
+                    for kw in &c.arguments.keywords {
+                        self.infer_expr(&kw.value, None);
+                    }
+                    return stub_sig.return_type;
+                }
                 if m == "math" {
                     for arg in &c.arguments.args {
                         self.infer_expr(arg, None);
@@ -2801,8 +3117,50 @@ impl<'a> TypeChecker<'a> {
             }
         }
 
-        // General callable expression
+        // General callable expression (including strict `Callable[[A, B], R]` checking)
         let callee_ty = self.infer_expr(&c.func, None);
+        if let PysType::Callable { params, ret } = callee_ty {
+            let has_pos_unpack = c
+                .arguments
+                .args
+                .iter()
+                .any(|a| matches!(a, Expr::Starred(_)));
+            if self.strict_mode
+                && !params.is_empty()
+                && !has_pos_unpack
+                && c.arguments.args.len() != params.len()
+            {
+                self.diags.push(Diagnostic::error(
+                    call_pos.line,
+                    call_pos.column,
+                    ErrorCode::E006,
+                    format!(
+                        "Callable expects {} argument(s), got {}",
+                        params.len(),
+                        c.arguments.args.len()
+                    ),
+                    None,
+                ));
+            }
+            for (i, arg) in c.arguments.args.iter().enumerate() {
+                let exp = params.get(i);
+                let at = self.infer_expr(arg, exp);
+                if self.strict_mode {
+                    if let Some(exp_ty) = exp {
+                        self.validate_assignment_value(
+                            arg,
+                            &at,
+                            exp_ty,
+                            usize::from(arg.range().start()),
+                        );
+                    }
+                }
+            }
+            for kw in &c.arguments.keywords {
+                self.infer_expr(&kw.value, None);
+            }
+            return *ret;
+        }
         for arg in &c.arguments.args {
             self.infer_expr(arg, None);
         }
@@ -2810,7 +3168,6 @@ impl<'a> TypeChecker<'a> {
             self.infer_expr(&kw.value, None);
         }
         match callee_ty {
-            PysType::Callable { ret, .. } => *ret,
             PysType::Class(cname) => PysType::Class(cname),
             _ => PysType::Any,
         }
@@ -3046,6 +3403,12 @@ impl<'a> TypeChecker<'a> {
                         }
                         "tuple" | "Tuple" => {
                             if let Expr::Tuple(t) = s.slice.as_ref() {
+                                if t.elts.len() == 2
+                                    && matches!(t.elts[1], Expr::EllipsisLiteral(_))
+                                {
+                                    let inner = self.resolve_type_expr(&t.elts[0]);
+                                    return PysType::VarTuple(Box::new(inner));
+                                }
                                 let ts = t.elts.iter().map(|e| self.resolve_type_expr(e)).collect();
                                 PysType::Tuple(ts)
                             } else {
@@ -3129,71 +3492,74 @@ impl<'a> TypeChecker<'a> {
             _ => PysType::Any,
         }
     }
+}
 
-    fn extract_is_not_none_var(&self, test: &Expr) -> Option<(String, PysType)> {
-        if let Expr::Compare(c) = test {
-            if c.ops.len() == 1
-                && c.ops[0] == CmpOp::IsNot
-                && matches!(c.comparators().first(), Some(Expr::NoneLiteral(_)))
-            {
-                if let Some(Expr::Name(n)) = c.operands.first() {
-                    if let Some(b) = self.env.lookup(n.id.as_str()) {
-                        if b.ty.is_optional() {
-                            return Some((n.id.to_string(), b.ty.strip_none()));
-                        }
-                    }
+fn is_final_type_expr(expr: &Expr) -> bool {
+    match expr {
+        Expr::Name(n) => n.id.as_str() == "Final",
+        Expr::Subscript(s) => matches!(s.value.as_ref(), Expr::Name(n) if n.id.as_str() == "Final"),
+        _ => false,
+    }
+}
+
+fn is_stub_body(stmts: &[Stmt]) -> bool {
+    stmts.iter().all(|s| match s {
+        Stmt::Pass(_) => true,
+        Stmt::Expr(e) => matches!(
+            e.value.as_ref(),
+            Expr::EllipsisLiteral(_) | Expr::StringLiteral(_)
+        ),
+        _ => false,
+    })
+}
+
+fn stmts_always_return(stmts: &[Stmt], exhaustive_matches: &HashSet<u32>) -> bool {
+    for stmt in stmts {
+        match stmt {
+            Stmt::Return(_) | Stmt::Raise(_) => return true,
+            Stmt::If(if_s) => {
+                let has_else = if_s.elif_else_clauses.iter().any(|c| c.test.is_none());
+                if has_else
+                    && stmts_always_return(&if_s.body, exhaustive_matches)
+                    && if_s
+                        .elif_else_clauses
+                        .iter()
+                        .all(|c| stmts_always_return(&c.body, exhaustive_matches))
+                {
+                    return true;
                 }
             }
-        }
-        None
-    }
-
-    fn extract_isinstance_narrow(&mut self, test: &Expr) -> Option<(String, PysType, PysType)> {
-        if let Expr::Call(c) = test {
-            if matches!(c.func.as_ref(), Expr::Name(n) if n.id.as_str() == "isinstance")
-                && c.arguments.args.len() == 2
-            {
-                if let Expr::Name(var) = &c.arguments.args[0] {
-                    let existing = self.env.lookup(var.id.as_str())?.ty.clone();
-                    let target_ty = match &c.arguments.args[1] {
-                        Expr::Tuple(t) => {
-                            let ts = t.elts.iter().map(|e| self.resolve_type_expr(e)).collect();
-                            PysType::union(ts)
-                        }
-                        other => self.resolve_type_expr(other),
-                    };
-                    let remaining = match &target_ty {
-                        PysType::Union(ts) => {
-                            let mut cur = existing.clone();
-                            for t in ts {
-                                cur = cur.subtract(t);
-                            }
-                            cur
-                        }
-                        single => existing.subtract(single),
-                    };
-                    return Some((var.id.to_string(), target_ty, remaining));
+            Stmt::Try(t) => {
+                if stmts_always_return(&t.finalbody, exhaustive_matches) {
+                    return true;
+                }
+                let handlers_ret = t.handlers.iter().all(|h| {
+                    let ast::ExceptHandler::ExceptHandler(eh) = h;
+                    stmts_always_return(&eh.body, exhaustive_matches)
+                });
+                if (stmts_always_return(&t.body, exhaustive_matches)
+                    || stmts_always_return(&t.orelse, exhaustive_matches))
+                    && handlers_ret
+                {
+                    return true;
                 }
             }
-        }
-        None
-    }
-
-    fn extract_is_none_var(&self, test: &Expr) -> Option<(String, PysType)> {
-        if let Expr::Compare(c) = test {
-            if c.ops.len() == 1
-                && c.ops[0] == CmpOp::Is
-                && matches!(c.comparators().first(), Some(Expr::NoneLiteral(_)))
-            {
-                if let Some(Expr::Name(n)) = c.operands.first() {
-                    if let Some(b) = self.env.lookup(n.id.as_str()) {
-                        if b.ty.is_optional() {
-                            return Some((n.id.to_string(), b.ty.strip_none()));
-                        }
-                    }
+            Stmt::Match(m) => {
+                let is_exh = exhaustive_matches.contains(&u32::from(m.range().start()))
+                    || m.cases.iter().any(|c| {
+                        c.guard.is_none()
+                            && crate::frontend::match_check::is_irrefutable_pattern(&c.pattern)
+                    });
+                if is_exh
+                    && m.cases
+                        .iter()
+                        .all(|c| stmts_always_return(&c.body, exhaustive_matches))
+                {
+                    return true;
                 }
             }
+            _ => {}
         }
-        None
     }
+    false
 }

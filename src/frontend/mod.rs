@@ -1,5 +1,8 @@
+pub mod match_check;
+pub mod narrowing;
 pub mod parser;
 pub mod preprocessor;
+pub mod stdlib_stubs;
 pub mod stubs;
 pub mod type_checker;
 pub mod types;

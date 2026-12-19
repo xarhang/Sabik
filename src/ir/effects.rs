@@ -4,7 +4,7 @@ use crate::source_map::SourceMap;
 use ruff_python_ast::{Expr, ModModule, Stmt};
 use ruff_text_size::Ranged;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -20,6 +20,20 @@ pub enum EffectKind {
 }
 
 impl EffectKind {
+    pub fn from_label(s: &str) -> Option<Self> {
+        match s {
+            "pure" => Some(EffectKind::Pure),
+            "fs_read" => Some(EffectKind::FsRead),
+            "fs_write" => Some(EffectKind::FsWrite),
+            "net" => Some(EffectKind::Net),
+            "env" => Some(EffectKind::Env),
+            "subprocess" => Some(EffectKind::Subprocess),
+            "ffi_ctypes" => Some(EffectKind::FfiCtypes),
+            "dynamic_exec" => Some(EffectKind::DynamicExec),
+            _ => None,
+        }
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             EffectKind::Pure => "pure",
@@ -97,16 +111,63 @@ pub fn analyze_effects(
         }
     }
 
-    // Step 1: Collect direct effects per function
+    // Step 1: Collect direct effects per function (including methods & nested defs)
     for stmt in &module.body {
-        if let Stmt::FunctionDef(f) = stmt {
-            let mut fe = FunctionEffects::default();
-            scan_stmts_for_effects(&f.body, &mut fe.direct, &mut fe.origins);
-            if fe.direct.is_empty() {
-                fe.direct.insert(EffectKind::Pure);
+        match stmt {
+            Stmt::FunctionDef(f) => {
+                let mut fe = FunctionEffects::default();
+                let mut aliases = HashMap::new();
+                scan_stmts_for_effects(&f.body, &mut fe.direct, &mut fe.origins, &mut aliases);
+                if fe.direct.is_empty() {
+                    fe.direct.insert(EffectKind::Pure);
+                }
+                fe.transitive = fe.direct.clone();
+                report.functions.insert(f.name.to_string(), fe);
             }
-            fe.transitive = fe.direct.clone();
-            report.functions.insert(f.name.to_string(), fe);
+            Stmt::ClassDef(cls) => {
+                for inner in &cls.body {
+                    if let Stmt::FunctionDef(m) = inner {
+                        let mut fe = FunctionEffects::default();
+                        let mut aliases = HashMap::new();
+                        scan_stmts_for_effects(
+                            &m.body,
+                            &mut fe.direct,
+                            &mut fe.origins,
+                            &mut aliases,
+                        );
+                        if fe.direct.is_empty() {
+                            fe.direct.insert(EffectKind::Pure);
+                        }
+                        fe.transitive = fe.direct.clone();
+                        report
+                            .functions
+                            .insert(format!("{}.{}", cls.name, m.name), fe);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Seed cross-module imported function effects from `hir.imported_fn_effects`
+    for hf in &hir.functions {
+        for callee in &hf.callees {
+            if let Some(labels) = hir.imported_fn_effects.get(callee) {
+                if let Some(caller_fx) = report.functions.get_mut(&hf.name) {
+                    for lbl in labels {
+                        if let Some(eff) = EffectKind::from_label(lbl) {
+                            if eff != EffectKind::Pure {
+                                caller_fx.transitive.insert(eff);
+                                caller_fx.transitive.remove(&EffectKind::Pure);
+                                caller_fx
+                                    .origins
+                                    .entry(eff)
+                                    .or_insert_with(|| format!("imported {callee}()"));
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -217,69 +278,128 @@ pub fn analyze_effects(
     (report, diags)
 }
 
-fn scan_stmts_for_effects(
+pub(crate) fn scan_stmts_for_effects(
     stmts: &[Stmt],
     out: &mut BTreeSet<EffectKind>,
     origins: &mut BTreeMap<EffectKind, String>,
+    aliases: &mut HashMap<String, String>,
 ) {
     for stmt in stmts {
         match stmt {
-            Stmt::Expr(e) => scan_expr(&e.value, out, origins),
-            Stmt::Assign(a) => scan_expr(&a.value, out, origins),
+            Stmt::Expr(e) => scan_expr(&e.value, out, origins, aliases),
+            Stmt::Assign(a) => {
+                // Track local callable aliases like `f = eval` / `s = os.system`
+                if let Some(rhs_dotted) = expr_dotted_name(&a.value) {
+                    let resolved = aliases.get(&rhs_dotted).cloned().unwrap_or(rhs_dotted);
+                    for t in &a.targets {
+                        if let Expr::Name(n) = t {
+                            aliases.insert(n.id.to_string(), resolved.clone());
+                        }
+                    }
+                }
+                scan_expr(&a.value, out, origins, aliases);
+            }
             Stmt::AnnAssign(a) => {
                 if let Some(v) = &a.value {
-                    scan_expr(v, out, origins);
+                    if let (Expr::Name(n), Some(rhs_dotted)) =
+                        (a.target.as_ref(), expr_dotted_name(v))
+                    {
+                        let resolved = aliases.get(&rhs_dotted).cloned().unwrap_or(rhs_dotted);
+                        aliases.insert(n.id.to_string(), resolved);
+                    }
+                    scan_expr(v, out, origins, aliases);
                 }
             }
-            Stmt::AugAssign(a) => scan_expr(&a.value, out, origins),
+            Stmt::AugAssign(a) => scan_expr(&a.value, out, origins, aliases),
             Stmt::Return(r) => {
                 if let Some(v) = &r.value {
-                    scan_expr(v, out, origins);
+                    scan_expr(v, out, origins, aliases);
+                }
+            }
+            Stmt::Assert(a) => {
+                scan_expr(&a.test, out, origins, aliases);
+                if let Some(msg) = &a.msg {
+                    scan_expr(msg, out, origins, aliases);
+                }
+            }
+            Stmt::Raise(r) => {
+                if let Some(exc) = &r.exc {
+                    scan_expr(exc, out, origins, aliases);
                 }
             }
             Stmt::If(i) => {
-                scan_expr(&i.test, out, origins);
-                scan_stmts_for_effects(&i.body, out, origins);
+                scan_expr(&i.test, out, origins, aliases);
+                scan_stmts_for_effects(&i.body, out, origins, aliases);
                 for clause in &i.elif_else_clauses {
                     if let Some(t) = &clause.test {
-                        scan_expr(t, out, origins);
+                        scan_expr(t, out, origins, aliases);
                     }
-                    scan_stmts_for_effects(&clause.body, out, origins);
+                    scan_stmts_for_effects(&clause.body, out, origins, aliases);
                 }
             }
             Stmt::For(f) => {
-                scan_expr(&f.iter, out, origins);
-                scan_stmts_for_effects(&f.body, out, origins);
-                scan_stmts_for_effects(&f.orelse, out, origins);
+                scan_expr(&f.iter, out, origins, aliases);
+                scan_stmts_for_effects(&f.body, out, origins, aliases);
+                scan_stmts_for_effects(&f.orelse, out, origins, aliases);
             }
             Stmt::While(w) => {
-                scan_expr(&w.test, out, origins);
-                scan_stmts_for_effects(&w.body, out, origins);
-                scan_stmts_for_effects(&w.orelse, out, origins);
+                scan_expr(&w.test, out, origins, aliases);
+                scan_stmts_for_effects(&w.body, out, origins, aliases);
+                scan_stmts_for_effects(&w.orelse, out, origins, aliases);
             }
             Stmt::With(w) => {
                 for item in &w.items {
-                    scan_expr(&item.context_expr, out, origins);
+                    scan_expr(&item.context_expr, out, origins, aliases);
                 }
-                scan_stmts_for_effects(&w.body, out, origins);
+                scan_stmts_for_effects(&w.body, out, origins, aliases);
             }
             Stmt::Try(t) => {
-                scan_stmts_for_effects(&t.body, out, origins);
+                scan_stmts_for_effects(&t.body, out, origins, aliases);
                 for h in &t.handlers {
                     let ruff_python_ast::ExceptHandler::ExceptHandler(eh) = h;
-                    scan_stmts_for_effects(&eh.body, out, origins);
+                    scan_stmts_for_effects(&eh.body, out, origins, aliases);
                 }
-                scan_stmts_for_effects(&t.orelse, out, origins);
-                scan_stmts_for_effects(&t.finalbody, out, origins);
+                scan_stmts_for_effects(&t.orelse, out, origins, aliases);
+                scan_stmts_for_effects(&t.finalbody, out, origins, aliases);
+            }
+            Stmt::Match(m) => {
+                scan_expr(&m.subject, out, origins, aliases);
+                for case in &m.cases {
+                    if let Some(g) = &case.guard {
+                        scan_expr(g, out, origins, aliases);
+                    }
+                    scan_stmts_for_effects(&case.body, out, origins, aliases);
+                }
+            }
+            Stmt::FunctionDef(nested) => {
+                let mut sub_aliases = aliases.clone();
+                scan_stmts_for_effects(&nested.body, out, origins, &mut sub_aliases);
+            }
+            Stmt::ClassDef(cls) => {
+                let mut sub_aliases = aliases.clone();
+                scan_stmts_for_effects(&cls.body, out, origins, &mut sub_aliases);
             }
             Stmt::Import(imp) => {
                 for alias in &imp.names {
-                    classify_module_import(alias.name.as_str(), out, origins);
+                    let name = alias.name.as_str();
+                    if let Some(asname) = &alias.asname {
+                        aliases.insert(asname.to_string(), name.to_string());
+                    }
+                    classify_module_import(name, out, origins);
                 }
             }
             Stmt::ImportFrom(imp) => {
                 if let Some(m) = &imp.module {
-                    classify_module_import(m.as_str(), out, origins);
+                    let mod_name = m.as_str();
+                    for alias in &imp.names {
+                        let bind = alias
+                            .asname
+                            .as_ref()
+                            .map(|a| a.to_string())
+                            .unwrap_or_else(|| alias.name.to_string());
+                        aliases.insert(bind, format!("{mod_name}.{}", alias.name));
+                    }
+                    classify_module_import(mod_name, out, origins);
                 }
             }
             _ => {}
@@ -327,76 +447,146 @@ fn expr_dotted_name(expr: &Expr) -> Option<String> {
     }
 }
 
+fn resolve_dotted_alias(dotted: &str, aliases: &HashMap<String, String>) -> String {
+    if let Some(full) = aliases.get(dotted) {
+        return full.clone();
+    }
+    if let Some((head, tail)) = dotted.split_once('.') {
+        if let Some(full_head) = aliases.get(head) {
+            return format!("{full_head}.{tail}");
+        }
+    }
+    dotted.to_string()
+}
+
 fn scan_expr(
     expr: &Expr,
     out: &mut BTreeSet<EffectKind>,
     origins: &mut BTreeMap<EffectKind, String>,
+    aliases: &HashMap<String, String>,
 ) {
     match expr {
         Expr::Call(c) => {
             if let Some(dotted) = expr_dotted_name(&c.func) {
-                classify_call(&dotted, c, out, origins);
+                let resolved = resolve_dotted_alias(&dotted, aliases);
+                classify_call(&resolved, c, out, origins);
             }
-            scan_expr(&c.func, out, origins);
+            scan_expr(&c.func, out, origins, aliases);
             for arg in &c.arguments.args {
-                scan_expr(arg, out, origins);
+                scan_expr(arg, out, origins, aliases);
             }
             for kw in &c.arguments.keywords {
-                scan_expr(&kw.value, out, origins);
+                scan_expr(&kw.value, out, origins, aliases);
             }
         }
         Expr::Attribute(a) => {
             if let Some(dotted) = expr_dotted_name(expr) {
-                if dotted == "os.environ" || dotted.starts_with("os.environ.") {
+                let resolved = resolve_dotted_alias(&dotted, aliases);
+                if resolved == "os.environ" || resolved.starts_with("os.environ.") {
                     out.insert(EffectKind::Env);
                     origins
                         .entry(EffectKind::Env)
-                        .or_insert_with(|| dotted.clone());
+                        .or_insert_with(|| resolved.clone());
                 }
             }
-            scan_expr(&a.value, out, origins);
+            scan_expr(&a.value, out, origins, aliases);
         }
         Expr::BinOp(b) => {
-            scan_expr(&b.left, out, origins);
-            scan_expr(&b.right, out, origins);
+            scan_expr(&b.left, out, origins, aliases);
+            scan_expr(&b.right, out, origins, aliases);
         }
-        Expr::UnaryOp(u) => scan_expr(&u.operand, out, origins),
+        Expr::UnaryOp(u) => scan_expr(&u.operand, out, origins, aliases),
         Expr::BoolOp(b) => {
             for v in &b.values {
-                scan_expr(v, out, origins);
+                scan_expr(v, out, origins, aliases);
             }
         }
         Expr::Compare(c) => {
             for op in &c.operands {
-                scan_expr(op, out, origins);
+                scan_expr(op, out, origins, aliases);
             }
         }
         Expr::Subscript(s) => {
-            scan_expr(&s.value, out, origins);
-            scan_expr(&s.slice, out, origins);
+            scan_expr(&s.value, out, origins, aliases);
+            scan_expr(&s.slice, out, origins, aliases);
         }
         Expr::List(l) => {
             for e in &l.elts {
-                scan_expr(e, out, origins);
+                scan_expr(e, out, origins, aliases);
+            }
+        }
+        Expr::Set(s) => {
+            for e in &s.elts {
+                scan_expr(e, out, origins, aliases);
             }
         }
         Expr::Tuple(t) => {
             for e in &t.elts {
-                scan_expr(e, out, origins);
+                scan_expr(e, out, origins, aliases);
             }
         }
         Expr::Dict(d) => {
             for item in &d.items {
                 if let Some(k) = &item.key {
-                    scan_expr(k, out, origins);
+                    scan_expr(k, out, origins, aliases);
                 }
-                scan_expr(&item.value, out, origins);
+                scan_expr(&item.value, out, origins, aliases);
             }
         }
+        Expr::Starred(st) => scan_expr(&st.value, out, origins, aliases),
+        Expr::Await(aw) => scan_expr(&aw.value, out, origins, aliases),
+        Expr::Named(ne) => scan_expr(&ne.value, out, origins, aliases),
+        Expr::FString(fs) => {
+            for el in fs.value.elements() {
+                if let ruff_python_ast::InterpolatedStringElement::Interpolation(ip) = el {
+                    scan_expr(&ip.expression, out, origins, aliases);
+                }
+            }
+        }
+        Expr::ListComp(lc) => {
+            scan_expr(&lc.elt, out, origins, aliases);
+            for g in &lc.generators {
+                scan_expr(&g.iter, out, origins, aliases);
+                for c in &g.ifs {
+                    scan_expr(c, out, origins, aliases);
+                }
+            }
+        }
+        Expr::SetComp(sc) => {
+            scan_expr(&sc.elt, out, origins, aliases);
+            for g in &sc.generators {
+                scan_expr(&g.iter, out, origins, aliases);
+                for c in &g.ifs {
+                    scan_expr(c, out, origins, aliases);
+                }
+            }
+        }
+        Expr::Generator(ge) => {
+            scan_expr(&ge.elt, out, origins, aliases);
+            for g in &ge.generators {
+                scan_expr(&g.iter, out, origins, aliases);
+                for c in &g.ifs {
+                    scan_expr(c, out, origins, aliases);
+                }
+            }
+        }
+        Expr::DictComp(dc) => {
+            if let Some(k) = &dc.key {
+                scan_expr(k, out, origins, aliases);
+            }
+            scan_expr(&dc.value, out, origins, aliases);
+            for g in &dc.generators {
+                scan_expr(&g.iter, out, origins, aliases);
+                for c in &g.ifs {
+                    scan_expr(c, out, origins, aliases);
+                }
+            }
+        }
+        Expr::Lambda(lam) => scan_expr(&lam.body, out, origins, aliases),
         Expr::If(i) => {
-            scan_expr(&i.test, out, origins);
-            scan_expr(&i.body, out, origins);
-            scan_expr(&i.orelse, out, origins);
+            scan_expr(&i.test, out, origins, aliases);
+            scan_expr(&i.body, out, origins, aliases);
+            scan_expr(&i.orelse, out, origins, aliases);
         }
         _ => {}
     }

@@ -16,7 +16,7 @@ You are working with **Sabik (`sabik`)**, a strict-typed Python superset (`.pys`
 - **Use `.pys` (or `# sabik: strict` on line 1 of `.py`) when:** writing new compute/AI-tool/pipeline modules that benefit from strict static types, `interface` contracts shared across static checking + `parse_json[T]` + `sabik schema`, transitive `@pure`/`@allow` capability guards, or BigInt-safe C++20 numeric loops.
 - **Keep standard `.py` untouched when:** running existing scripts or I/O-bound framework code (FastAPI/Django handlers); `sabik run <file.py>` executes standard `.py` normally.
 - **Zero lock-in:** Export any `.pys` module back to standard Python + stubs anytime with `sabik emit-py <file.pys> --out-dir dist/`.
-- **Avoid hype or wrong assumptions:** Sabik is **not** a blanket JIT for untyped framework code, does not accelerate I/O/network calls, and restricts `sabik run --sandbox` kernel isolation (`Landlock` + `Seccomp-BPF`) to Linux (`x86_64` / `aarch64`) — macOS applies Seatbelt (`sandbox-exec`) and Windows applies a wall-clock timeout watchdog + enhanced audit hooks.
+- **Avoid hype or wrong assumptions:** Sabik is **not** a blanket JIT for untyped framework code, does not accelerate I/O/network calls, and restricts `sabik run --sandbox` kernel isolation (`Landlock` + `Seccomp-BPF`) to Linux (`x86_64` / `aarch64`) — macOS applies Seatbelt (`sandbox-exec`) and Windows attaches a Job Object (`--max-mem-mb` + kill-on-close), timeout watchdog, and enhanced audit hooks.
 
 ---
 
@@ -81,8 +81,8 @@ No `from typing import ...` is required in `.pys`. The built-in prelude provides
 - **Strict typing & narrowing:**
   - Annotate all function parameters and return types (`E003` otherwise; auto-fixable with `--fix`), keep `Final[T]` immutable (`E002`), and ensure definite-return paths (including exhaustive `match`).
   - Do not reassign variables to incompatible types (`E002`).
-  - Narrow unions cleanly with `if x is None: return ...`, `if x is not None:`, `if isinstance(x, T):`, `not`/`and`/`or`, `assert`, and `match`/`case`.
-  - Supports `Literal[...]`, PEP 695 `type Alias = ...`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, `TypeVar("T")` / `Generic` / PEP 695 `def f[T]`, structural `Protocol` matching, `@dataclass`, `tuple[T, ...]`, strict `Callable[[A, B], R]`, dict/list/tuple/starred unpacking, `@property`/`@classmethod`/`@staticmethod`, `*args: T`/`**kwargs: V`, `with` (`__enter__`/`open`), `except Exc as e:`, `SetComp`/`DictComp`/generator typing, strict keyword arguments (`E006`), and 15 bundled stdlib stubs.
+  - Narrow unions cleanly with `if x is None: return ...`, `if x is not None:`, `if isinstance(x, T):`, `TypeGuard[T]`/`TypeIs[T]`, `not`/`and`/`or`, `assert`, and `match`/`case`.
+  - Supports `Literal[...]`, PEP 695 `type Alias = ...`, `NewType`, `Enum`/`StrEnum`/`IntEnum`, `TypeVar("T")` / `Generic` / `ParamSpec` / `Concatenate` / PEP 695 `def f[T]` / `def f[**P, R]`, `@overload`, `Self`, `TypedDict(total=False)`/`Required`/`NotRequired`, structural `Protocol` matching, `@dataclass`, `tuple[T, ...]`, strict `Callable[[A, B], R]`, dict/list/tuple/starred unpacking, `@property`/`@classmethod`/`@staticmethod`, `*args: T`/`**kwargs: V`, `with` (`__enter__`/`open`), `except Exc as e:`, `SetComp`/`DictComp`/generator typing, strict keyword arguments (`E006`), 15 bundled stdlib stubs, and PEP 561 `.venv`/`PYTHONPATH` `-stubs`/`py.typed` resolution.
   - `async def` functions produce `Awaitable[T]`; `await expr` unwraps `T`.
 - **Multi-file `.pys` projects:**
   - Supports relative imports (`from .models import Order`, `from ..shared import Pair`) across nested `.pys` packages.
@@ -106,7 +106,7 @@ When a pure typed loop unexpectedly reports `python-fallback` in `sabik explain`
 - Ensure the function is pure (no `print`, file I/O, globals, `eval`, or `ctypes`) and actually contains a `for` or `while` loop over concrete scalar types (`int`, `float`, `bool`, ASCII `str`), `range`, `par_range`, `i64_array`, `f64_array`, 64-bit C-contiguous `memoryview`/NumPy buffers, scalar `interface`, or `list[Interface]`.
 - Replace boxed `list[int]` / `list[float]` loop parameters with `i64_array([...])` / `f64_array([...])` when avoiding per-element Python boxing overhead.
 - Inside `for i in par_range(n):`, loop-local nested `for j in range(...):` loops, 1D `out[i]`, 2D row-disjoint `out[i * cols + j]`, `min`/`max` reductions, and `@fast_math` float `+=` reductions are supported; avoid shared container mutations and `out[j]` writes (`E012`).
-- Pure numeric loops support `break`/`continue`, ternary `a if c else b`, single-eval chained comparisons, direct `for x in arr:`, extended `math.*` (`asin`/`acos`/`atan`/`atan2`/`isnan`/`isinf`/`isfinite`), 2-arg `min`/`max`, `static inline` helpers taking buffers/structs, scalar `interface` struct returns, and optional CPython C-API `METH_FASTCALL` bindings (`SABIK_NO_CAPI=1` disables).
+- Pure numeric loops support `break`/`continue`, ternary `a if c else b`, single-eval chained comparisons, direct `for x in arr:`, extended `math.*` (`asin`/`acos`/`atan`/`atan2`/`isnan`/`isinf`/`isfinite`), 2-arg `min`/`max`, `static inline` helpers taking buffers/structs, scalar `interface` struct returns, and optional CPython C-API `METH_FASTCALL` (`Py_buffer` + scalars) bindings (`SABIK_NO_CAPI=1` disables; `ctypes` fallback uses a direct `array.array` fast-path).
 - Note on math parity: native loops use `-ffp-contract=off`, Python floor division/modulo (`-7 // 2 == -4`), banker's `round(2.5) == 2`, and trap `int64` overflow back to Python arbitrary-precision `int`.
 
 ---

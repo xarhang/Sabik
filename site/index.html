@@ -406,10 +406,10 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
           <div class="bench-card">
             <div class="bench-card-top">
               <span class="bench-name"><code>sum_sq</code> · checked <code>int64</code> loop</span>
-              <span class="bench-speedup">156.2x faster</span>
+              <span class="bench-speedup">170.5x faster</span>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>CPython 3.14.4</span><span>124.96 ms</span></div>
+              <div class="bench-meta"><span>CPython 3.14.4</span><span>136.42 ms</span></div>
               <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
             </div>
             <div class="bench-row">
@@ -421,45 +421,45 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
           <div class="bench-card">
             <div class="bench-card-top">
               <span class="bench-name"><code>par_sum_sq</code> · <code>par_range</code> multi-thread</span>
-              <span class="bench-speedup">134.0x faster</span>
+              <span class="bench-speedup">119.4x faster</span>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>CPython 3.14.4</span><span>127.27 ms</span></div>
+              <div class="bench-meta"><span>CPython 3.14.4</span><span>126.52 ms</span></div>
               <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>Sabik (warm cache)</span><span>0.95 ms</span></div>
-              <div class="bench-track"><div class="bench-bar-fill sabik" data-width="0.7"></div></div>
+              <div class="bench-meta"><span>Sabik (warm cache)</span><span>1.06 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill sabik" data-width="0.8"></div></div>
             </div>
           </div>
 
           <div class="bench-card">
             <div class="bench-card-top">
               <span class="bench-name"><code>dot_f64</code> · <code>f64_array</code> O(1) buffer</span>
-              <span class="bench-speedup">70.4x faster</span>
+              <span class="bench-speedup">60.1x faster</span>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>CPython 3.14.4</span><span>185.22 ms</span></div>
+              <div class="bench-meta"><span>CPython 3.14.4</span><span>184.98 ms</span></div>
               <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>Sabik (warm cache)</span><span>2.63 ms</span></div>
-              <div class="bench-track"><div class="bench-bar-fill sabik" data-width="1.4"></div></div>
+              <div class="bench-meta"><span>Sabik (warm cache)</span><span>3.08 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill sabik" data-width="1.7"></div></div>
             </div>
           </div>
 
           <div class="bench-card">
             <div class="bench-card-top">
               <span class="bench-name"><code>struct_loop</code> · <code>interface Point</code> loop</span>
-              <span class="bench-speedup">169.9x faster</span>
+              <span class="bench-speedup">108.3x faster</span>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>CPython 3.14.4</span><span>385.68 ms</span></div>
+              <div class="bench-meta"><span>CPython 3.14.4</span><span>399.61 ms</span></div>
               <div class="bench-track"><div class="bench-bar-fill cpython" data-width="100"></div></div>
             </div>
             <div class="bench-row">
-              <div class="bench-meta"><span>Sabik (warm cache)</span><span>2.27 ms</span></div>
-              <div class="bench-track"><div class="bench-bar-fill sabik" data-width="0.6"></div></div>
+              <div class="bench-meta"><span>Sabik (warm cache)</span><span>3.69 ms</span></div>
+              <div class="bench-track"><div class="bench-bar-fill sabik" data-width="0.9"></div></div>
             </div>
           </div>
         </div>
@@ -477,27 +477,33 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
             <tbody>
               <tr>
                 <td><code>sum_sq</code> (checked <code>int64</code> loop)</td>
-                <td class="num">124.96 ms</td>
+                <td class="num">136.42 ms</td>
                 <td class="num">0.80 ms</td>
-                <td class="num speed-cell">156.2x</td>
+                <td class="num speed-cell">170.5x</td>
               </tr>
               <tr>
                 <td><code>par_sum_sq</code> (<code>par_range</code> multi-thread)</td>
-                <td class="num">127.27 ms</td>
-                <td class="num">0.95 ms</td>
-                <td class="num speed-cell">134.0x</td>
+                <td class="num">126.52 ms</td>
+                <td class="num">1.06 ms</td>
+                <td class="num speed-cell">119.4x</td>
               </tr>
               <tr>
                 <td><code>dot_f64</code> (<code>f64_array</code> O(1) buffer)</td>
-                <td class="num">185.22 ms</td>
-                <td class="num">2.63 ms</td>
-                <td class="num speed-cell">70.4x</td>
+                <td class="num">184.98 ms</td>
+                <td class="num">3.08 ms</td>
+                <td class="num speed-cell">60.1x</td>
               </tr>
               <tr>
                 <td><code>struct_loop</code> (<code>interface Point</code> loop)</td>
-                <td class="num">385.68 ms</td>
-                <td class="num">2.27 ms</td>
-                <td class="num speed-cell">169.9x</td>
+                <td class="num">399.61 ms</td>
+                <td class="num">3.69 ms</td>
+                <td class="num speed-cell">108.3x</td>
+              </tr>
+              <tr>
+                <td><code>50k x dot_f64[64]</code> (small-call FFI)</td>
+                <td class="num">244.87 ms</td>
+                <td class="num">226.13 ms</td>
+                <td class="num speed-cell">1.1x</td>
               </tr>
             </tbody>
           </table>
@@ -506,7 +512,7 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
         <div class="callout reveal">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
           <div>
-            <strong>Scope of benchmarks:</strong> These timings measure CPU-bound typed numeric loops where C++20 compilation applies. First-run cold compilation invokes <code>g++</code> or <code>clang++</code> in parallel per uncached region (<code>1,227 ms</code> wall time for a 4-region file in <code>benchmarks/bench_compare.py</code>). I/O-bound, database, HTTP, and dynamic Python code run at standard CPython speed (<code>1x</code>).
+            <strong>Scope of benchmarks:</strong> These timings measure CPU-bound typed numeric loops where C++20 compilation applies (benchmark host lacked <code>Python.h</code>, so the <code>ctypes.CDLL</code> fallback with the <code>array.array</code> fast-path ran; hosts with <code>Python.h</code> load the C-API <code>METH_FASTCALL</code> <code>Py_buffer</code> module directly). First-run cold compilation invokes <code>g++</code> or <code>clang++</code> in parallel per uncached region (<code>1,227 ms</code> wall time for a 4-region file in <code>benchmarks/bench_compare.py</code>). I/O-bound, database, HTTP, and dynamic Python code run at standard CPython speed (<code>1x</code>).
           </div>
         </div>
       </div>
@@ -523,15 +529,15 @@ extern "C" int64_t pys_native_sum_sq(int64_t n, PysTrapInfo* _pys_trap) {
         <div class="scope-grid reveal">
           <article class="scope-card">
             <h3>Type checker vs. Pyright / Mypy</h3>
-            <p>Sabik checks single-file and multi-file local <code>.pys</code> projects, including <code>interface</code>, <code>Literal</code>, <code>TypeVar</code>/<code>Generic</code>/PEP 695, structural <code>Protocol</code>, <code>@dataclass</code>, narrowing, <code>async</code>/<code>await</code>, and capabilities, but does not yet implement full PEP <code>ParamSpec</code>/<code>@overload</code> or full <code>typeshed</code> coverage for massive legacy Python repositories.</p>
+            <p>Sabik checks single-file and multi-file projects with <code>interface</code>, <code>TypedDict(total=False)</code>/<code>Required</code>/<code>NotRequired</code>, <code>Literal</code>, <code>TypeVar</code>/<code>Generic</code>/<code>ParamSpec</code>/PEP 695, <code>@overload</code>, <code>Self</code>, <code>TypeGuard</code>/<code>TypeIs</code>, <code>Protocol</code>, <code>@dataclass</code>, narrowing, <code>async</code>/<code>await</code>, 15 bundled stdlib stubs, and PEP 561 <code>.venv</code> <code>-stubs</code>/<code>py.typed</code> resolution. Full external <code>typeshed</code> parity for massive legacy repositories remains out of scope.</p>
           </article>
           <article class="scope-card">
-            <h3>Linux-only kernel sandbox</h3>
-            <p>Landlock LSM and Seccomp-BPF enforcement in <code>sabik run --sandbox</code> applies on Linux (<code>x86_64</code> and <code>aarch64</code>). On macOS and Windows, <code>--sandbox</code> only applies environment scrubbing and Python FFI audit hooks—it is not a substitute for Firecracker/gVisor in hostile multi-tenant environments.</p>
+            <h3>Cross-OS sandbox layers</h3>
+            <p>Landlock LSM and Seccomp-BPF enforcement in <code>sabik run --sandbox</code> applies on Linux (<code>x86_64</code> and <code>aarch64</code>). macOS applies Seatbelt (<code>sandbox-exec</code>) profiles + env scrubbing + audit hooks; Windows attaches a Job Object (<code>--max-mem-mb</code> + kill-on-close), timeout watchdog (exit <code>124</code>), env scrubbing, and audit hooks. It is not a substitute for Firecracker/gVisor in hostile multi-tenant environments.</p>
           </article>
           <article class="scope-card">
-            <h3>Prebuilt binaries &amp; Python version</h3>
-            <p>Release tarballs link dynamically to Python 3.13 via PyO3. Building from source via <code>./install.sh</code> adapts automatically to your host Python 3.12–3.14 via <code>build.rs</code>.</p>
+            <h3>Standalone wheels &amp; Python version</h3>
+            <p>PyPI wheels and GitHub Release binaries are built with <code>--no-default-features</code> (zero <code>libpython</code> link) and run across Python 3.12–3.15. Building from source with default features enables embedded PyO3 via <code>build.rs</code>.</p>
           </article>
         </div>
       </div>

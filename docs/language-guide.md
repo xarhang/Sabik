@@ -54,7 +54,8 @@ Strict checking rules:
 - `Final[T]` variables reject reassignment (`E002`); non-optional typed functions enforce definite-return paths across branches and exhaustive `match` statements.
 - Flow-sensitive union narrowing covers `if x is not None:` / `if x is None:`, `isinstance(x, T)`, `not`, `and`/`or` compound guards, `assert` statements, and `match`/`case` patterns (including `Enum`/`Literal` exhaustiveness checking).
 - `tuple[T, ...]` variadic homogeneous tuples, strict `Callable[[A, B], R]` signature checks, and dict/list/tuple/starred unpacking checks are enforced statically.
-- Bundled stubs cover 15 common stdlib modules (`json`, `math`, `os`, `os.path`, `pathlib`, `re`, `time`, `datetime`, `hashlib`, `sys`, `collections`, `itertools`, `functools`, `asyncio`, `random`) without requiring external typeshed.
+- Bundled stubs cover 15 common stdlib modules (`json`, `math`, `os`, `os.path`, `pathlib`, `re`, `time`, `datetime`, `hashlib`, `sys`, `collections`, `itertools`, `functools`, `asyncio`, `random`) without requiring external typeshed. `.venv`/`venv`/`PYTHONPATH` site-packages follow PEP 561 precedence (`<pkg>-stubs/*.pyi` → `.pyi` → `py.typed` `.py`) with an in-memory `(path, mtime)` cache and a 512 KB cap on third-party files.
+- Advanced typing: `@overload` (functions, methods, cross-module imports), `Self` (returns concrete subclass on inherited methods), `TypeGuard[T]` (positive narrowing) vs `TypeIs[T]` (positive + negative narrowing, Python 3.12-safe prelude fallback), `ParamSpec` / `Concatenate` / PEP 695 `def wrap[**P, R]`, and `TypedDict(total=False)` with `Required[T]` / `NotRequired[T]`.
 - `Literal[...]` restricts values to specific constants statically, validates at runtime (`E009`), and emits JSON Schema `"enum"` lists.
 - PEP 695 `type Alias = ...`, `NewType("Id", int)` (distinct subtype assignable to base), and `Enum` / `StrEnum` / `IntEnum` (members, `.name`, `.value`, subtyping).
 - Strict keyword arguments (`E006` on unexpected kwarg, duplicate positional+kwarg, or missing required argument) and built-in `dict`/`list`/`str`/`set`/`math` method return types.
@@ -129,7 +130,7 @@ def par_sum_sq(n: int) -> int:
 - Use `sabik inspect <file> --target cpp` to view the exact C++20 code generated.
 - Pure `static inline` helpers can take buffers or `interface` structs and return `interface` structs by value (including top-level native functions returning scalar `interface` structs).
 - `par_range` supports `+=` (integer and `@fast_math` float), `min`/`max` reductions, 1D `out[i]`, and 2D row-disjoint `out[i * cols + j]` writes.
-- Scalar-only native functions automatically try CPython C-API `METH_FASTCALL` bindings when `Python.h` is detected at compile time (transparently falling back to `ctypes.CDLL`; set `SABIK_NO_CAPI=1` to disable).
+- Scalar and `i64_array`/`f64_array` buffer native functions automatically try CPython C-API `METH_FASTCALL` (`Py_buffer`) bindings when `Python.h` is detected at compile time (transparently falling back to `ctypes.CDLL` with a direct `array.array` fast-path; set `SABIK_NO_CAPI=1` to disable).
 - Non-reductive shared mutations, `outer_vars` overwrites, and mutating helper calls inside `par_range` are rejected at compile time with `E012`.
 - Without a C++ compiler (or with `SABIK_NO_CXX=1`), functions fall back cleanly to CPython with identical semantics.
 

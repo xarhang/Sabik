@@ -53,8 +53,14 @@ def run_bench() -> None:
     t0 = time.perf_counter(); r2 = par_sum_sq(2000000); t2 = (time.perf_counter() - t0) * 1000
     t0 = time.perf_counter(); r3 = dot_f64(a, b); t3 = (time.perf_counter() - t0) * 1000
     t0 = time.perf_counter(); r4 = struct_loop(pt, 2000000); t4 = (time.perf_counter() - t0) * 1000
+    sa = f64_array([0.5] * 64)
+    sb = f64_array([2.0] * 64)
+    t0 = time.perf_counter()
+    for _ in range(50000):
+        dot_f64(sa, sb)
+    t5 = (time.perf_counter() - t0) * 1000
     assert r1 == r2
-    print(f"RESULT sum_sq={t1:.2f} par_sum_sq={t2:.2f} dot_f64={t3:.2f} struct_loop={t4:.2f}")
+    print(f"RESULT sum_sq={t1:.2f} par_sum_sq={t2:.2f} dot_f64={t3:.2f} struct_loop={t4:.2f} small_calls={t5:.2f}")
 
 run_bench()
 """
@@ -88,7 +94,13 @@ t0 = time.perf_counter(); r1 = sum_sq(2000000); t1 = (time.perf_counter() - t0) 
 t0 = time.perf_counter(); r2 = sum_sq(2000000); t2 = (time.perf_counter() - t0) * 1000
 t0 = time.perf_counter(); r3 = dot_f64(a, b); t3 = (time.perf_counter() - t0) * 1000
 t0 = time.perf_counter(); r4 = struct_loop(pt, 2000000); t4 = (time.perf_counter() - t0) * 1000
-print(f"RESULT sum_sq={t1:.2f} par_sum_sq={t2:.2f} dot_f64={t3:.2f} struct_loop={t4:.2f}")
+sa = array.array("d", [0.5] * 64)
+sb = array.array("d", [2.0] * 64)
+t0 = time.perf_counter()
+for _ in range(50000):
+    dot_f64(sa, sb)
+t5 = (time.perf_counter() - t0) * 1000
+print(f"RESULT sum_sq={t1:.2f} par_sum_sq={t2:.2f} dot_f64={t3:.2f} struct_loop={t4:.2f} small_calls={t5:.2f}")
 """
 
 def parse_result(stdout: str) -> dict[str, float]:
@@ -114,9 +126,13 @@ def main():
         warm = subprocess.run([PYS_BIN, "run", pys_file], capture_output=True, text=True, check=True)
         # Measure warm `sabik run`
         pys_run = subprocess.run([PYS_BIN, "run", pys_file], capture_output=True, text=True, check=True)
+        nocapi_env = dict(os.environ, SABIK_NO_CAPI="1")
+        subprocess.run([PYS_BIN, "run", pys_file], capture_output=True, text=True, check=True, env=nocapi_env)
+        ctypes_run = subprocess.run([PYS_BIN, "run", pys_file], capture_output=True, text=True, check=True, env=nocapi_env)
         py_run = subprocess.run([sys.executable, py_file], capture_output=True, text=True, check=True)
 
         pys_ms = parse_result(pys_run.stdout)
+        ctypes_ms = parse_result(ctypes_run.stdout)
         py_ms = parse_result(py_run.stdout)
 
         print(f"Python: {sys.version.splitlines()[0]}")
@@ -127,9 +143,16 @@ def main():
             ("par_sum_sq", "par_sum_sq (par_range)"),
             ("dot_f64", "dot_f64 (f64_array O(1))"),
             ("struct_loop", "struct_loop (interface)"),
+            ("small_calls", "50k x dot_f64[64] calls"),
         ]:
             sp = py_ms[key] / max(pys_ms[key], 0.001)
             print(f"{label:<24} | {py_ms[key]:12.2f} | {pys_ms[key]:13.2f} | {sp:9.1f}x")
+        print()
+        print(
+            f"Small-call FFI overhead (50k calls, 64-elem f64_array): "
+            f"METH_FASTCALL {pys_ms['small_calls']:.2f} ms vs ctypes (SABIK_NO_CAPI=1) {ctypes_ms['small_calls']:.2f} ms "
+            f"vs CPython {py_ms['small_calls']:.2f} ms"
+        )
 
 if __name__ == "__main__":
     main()

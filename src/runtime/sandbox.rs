@@ -249,6 +249,14 @@ _pys_sys.addaudithook(_pys_sandbox_audit)
         let mut child = cmd
             .spawn()
             .with_context(|| format!("Failed to launch sandboxed '{}'", python_bin.display()))?;
+        // Job Object: per-process memory cap + kill-on-close (best effort; ignored if the host forbids nesting).
+        let _job = {
+            use std::os::windows::io::AsRawHandle;
+            win_job::WinJobGuard::attach(
+                child.as_raw_handle() as *mut std::ffi::c_void,
+                policy.max_mem_mb,
+            )
+        };
         let deadline = std::time::Instant::now()
             + std::time::Duration::from_millis(policy.max_time_ms.max(100));
         let mut timed_out = false;
@@ -638,4 +646,104 @@ fn install_seccomp_policy(allow_net: bool) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Windows Job Object containment (`--max-mem-mb` per-process cap + kill-on-close), zero extra dependencies.
+#[cfg(windows)]
+#[allow(dead_code)]
+mod win_job {
+    use std::ffi::c_void;
+
+    const JOB_OBJECT_LIMIT_PROCESS_MEMORY: u32 = 0x0000_0100;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: i32 = 9;
+
+    #[repr(C)]
+    struct IoCounters {
+        read_operation_count: u64,
+        write_operation_count: u64,
+        other_operation_count: u64,
+        read_transfer_count: u64,
+        write_transfer_count: u64,
+        other_transfer_count: u64,
+    }
+
+    #[repr(C)]
+    struct BasicLimitInformation {
+        per_process_user_time_limit: i64,
+        per_job_user_time_limit: i64,
+        limit_flags: u32,
+        minimum_working_set_size: usize,
+        maximum_working_set_size: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    struct ExtendedLimitInformation {
+        basic: BasicLimitInformation,
+        io: IoCounters,
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory_used: usize,
+        peak_job_memory_used: usize,
+    }
+
+    extern "system" {
+        fn CreateJobObjectW(attrs: *mut c_void, name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(
+            job: *mut c_void,
+            class: i32,
+            info: *mut c_void,
+            len: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    /// RAII owner of a Windows Job Object handle; closing it kills any still-running assigned process.
+    pub struct WinJobGuard(*mut c_void);
+
+    impl WinJobGuard {
+        /// Create a job (`KILL_ON_JOB_CLOSE` + per-process memory cap) and assign `process` to it.
+        /// Returns `None` (without failing the run) if the host forbids job creation or assignment.
+        pub fn attach(process: *mut c_void, max_mem_mb: u64) -> Option<Self> {
+            // SAFETY: plain Win32 calls on handles we own; structs are `repr(C)` mirrors of the Win32 layouts.
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+                if job.is_null() {
+                    return None;
+                }
+                let guard = WinJobGuard(job);
+                let mut info: ExtendedLimitInformation = std::mem::zeroed();
+                info.basic.limit_flags =
+                    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+                info.process_memory_limit = (max_mem_mb as usize).saturating_mul(1024 * 1024);
+                let ok = SetInformationJobObject(
+                    job,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                    &mut info as *mut ExtendedLimitInformation as *mut c_void,
+                    std::mem::size_of::<ExtendedLimitInformation>() as u32,
+                );
+                if ok == 0 {
+                    return None;
+                }
+                if AssignProcessToJobObject(job, process) == 0 {
+                    return None;
+                }
+                Some(guard)
+            }
+        }
+    }
+
+    impl Drop for WinJobGuard {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` is a valid job handle created by `CreateJobObjectW`.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
 }

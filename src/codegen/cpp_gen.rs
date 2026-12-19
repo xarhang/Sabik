@@ -636,14 +636,20 @@ pub fn generate_cpp_regions(
         cpp.push_str("}\n");
 
         // Optional CPython C-API `METH_FASTCALL` shim for scalar-only functions (~40-60ns vs ~939ns ctypes)
-        let is_scalar_only = params
-            .iter()
-            .all(|p| matches!(p.ty, NativeType::I64 | NativeType::F64 | NativeType::Bool))
-            && matches!(
-                ret_ty,
-                NativeType::I64 | NativeType::F64 | NativeType::Bool | NativeType::Void
-            );
-        if is_scalar_only {
+        let supports_fastcall = params.iter().all(|p| {
+            matches!(
+                p.ty,
+                NativeType::I64
+                    | NativeType::F64
+                    | NativeType::Bool
+                    | NativeType::SliceI64
+                    | NativeType::SliceF64
+            )
+        }) && matches!(
+            ret_ty,
+            NativeType::I64 | NativeType::F64 | NativeType::Bool | NativeType::Void
+        );
+        if supports_fastcall {
             cpp.push_str(&emit_cpython_fastcall_shim(&c_symbol, &params, &ret_ty));
         }
 
@@ -1928,14 +1934,37 @@ fn emit_cpython_fastcall_shim(
     ret_ty: &NativeType,
 ) -> String {
     let mod_name = format!("pys_ext_{c_symbol}");
+    let has_buf = params
+        .iter()
+        .any(|p| matches!(p.ty, NativeType::SliceI64 | NativeType::SliceF64));
+    let args_param = if params.is_empty() {
+        "PyObject* const* /*args*/"
+    } else {
+        "PyObject* const* args"
+    };
     let mut s = String::new();
+    s.push_str("\n#ifdef SABIK_HAS_PYTHON_H\n#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n");
+    if has_buf {
+        s.push_str(&format!(
+            r#"
+struct _SabikBufGuard_{c_symbol} {{
+    Py_buffer buf{{}};
+    bool active = false;
+    ~_SabikBufGuard_{c_symbol}() {{ if (active) PyBuffer_Release(&buf); }}
+}};
+
+static inline bool _sabik_fmt_ok_{c_symbol}(const char* fmt, bool is_f64) {{
+    if (fmt == nullptr) return false;
+    while (*fmt == '@' || *fmt == '=' || *fmt == '<' || *fmt == '>' || *fmt == '!') ++fmt;
+    if (is_f64) return fmt[0] == 'd' && fmt[1] == '\0';
+    return (fmt[0] == 'q' || fmt[0] == 'l') && fmt[1] == '\0';
+}}
+"#
+        ));
+    }
     s.push_str(&format!(
         r#"
-#ifdef SABIK_HAS_PYTHON_H
-#define PY_SSIZE_T_CLEAN
-#include <Python.h>
-
-static PyObject* _sabik_fc_{c_symbol}(PyObject* /*self*/, PyObject* const* args, Py_ssize_t nargs) {{
+static PyObject* _sabik_fc_{c_symbol}(PyObject* /*self*/, {args_param}, Py_ssize_t nargs) {{
     if (nargs != {}) {{
         Py_RETURN_NOTIMPLEMENTED;
     }}
@@ -1962,6 +1991,31 @@ static PyObject* _sabik_fc_{c_symbol}(PyObject* /*self*/, PyObject* const* args,
                     "    int _a_{i} = PyObject_IsTrue(args[{i}]);\n    if (_a_{i} < 0) {{ PyErr_Clear(); Py_RETURN_NOTIMPLEMENTED; }}\n"
                 ));
                 call_args.push(format!("(_a_{i} != 0)"));
+            }
+            NativeType::SliceI64 | NativeType::SliceF64 => {
+                let is_f64 = p.ty == NativeType::SliceF64;
+                let (slice_ty, elem_ty) = if is_f64 {
+                    ("PysSliceF64", "double")
+                } else {
+                    ("PysSliceI64", "int64_t")
+                };
+                let flags = if p.mutates {
+                    "PyBUF_WRITABLE | PyBUF_FORMAT | PyBUF_STRIDES"
+                } else {
+                    "PyBUF_FORMAT | PyBUF_STRIDES"
+                };
+                let mutate_err = if p.mutates {
+                    format!(
+                        "        if (PyObject_CheckBuffer(args[{i}])) {{ PyErr_Clear(); PyErr_SetString(PyExc_TypeError, \"Cannot pass read-only buffer to a mutating native function\"); return nullptr; }}\n"
+                    )
+                } else {
+                    String::new()
+                };
+                s.push_str(&format!(
+                    "    _SabikBufGuard_{c_symbol} _bg_{i};\n    if (PyObject_GetBuffer(args[{i}], &_bg_{i}.buf, {flags}) != 0) {{\n{mutate_err}        PyErr_Clear();\n        Py_RETURN_NOTIMPLEMENTED;\n    }}\n    _bg_{i}.active = true;\n    if (_bg_{i}.buf.ndim != 1) {{ Py_RETURN_NOTIMPLEMENTED; }}\n    if (_bg_{i}.buf.itemsize != 8 || !_sabik_fmt_ok_{c_symbol}(_bg_{i}.buf.format, {is_f64})) {{\n        PyErr_Format(PyExc_TypeError, \"Expected 64-bit {kind} buffer (itemsize=8), got format=%s itemsize=%zd\", _bg_{i}.buf.format ? _bg_{i}.buf.format : \"B\", _bg_{i}.buf.itemsize);\n        return nullptr;\n    }}\n    if (!PyBuffer_IsContiguous(&_bg_{i}.buf, 'C')) {{ Py_RETURN_NOTIMPLEMENTED; }}\n    {slice_ty} _sl_{i}{{reinterpret_cast<{elem_ty}*>(_bg_{i}.buf.buf), static_cast<size_t>(_bg_{i}.buf.len / 8)}};\n",
+                    kind = if is_f64 { "float" } else { "signed integer" },
+                ));
+                call_args.push(format!("_sl_{i}"));
             }
             _ => unreachable!(),
         }
@@ -1996,7 +2050,7 @@ static PyObject* _sabik_fc_{c_symbol}(PyObject* /*self*/, PyObject* const* args,
         r#"}}
 
 static PyMethodDef _sabik_methods_{c_symbol}[] = {{
-    {{"call", reinterpret_cast<PyCFunction>(_sabik_fc_{c_symbol}), METH_FASTCALL, "Sabik fast native call"}},
+    {{"call", reinterpret_cast<PyCFunction>(reinterpret_cast<void(*)()>(_sabik_fc_{c_symbol})), METH_FASTCALL, "Sabik fast native call"}},
     {{nullptr, nullptr, 0, nullptr}}
 }};
 

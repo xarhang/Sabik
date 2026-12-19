@@ -115,8 +115,11 @@ fn emit_range_i64_reduction_hoisted(
         format!("{rhs_bound} <= 9223372036854775807ULL"),
     ];
     cond_parts.extend(guards);
+    // Both `_n` and `rhs_bound` are already guarded `<= INT64_MAX < 2^63`,
+    // so `_n * rhs_bound < 2^126 < 2^128` never overflows and avoids 128-bit
+    // division (`__udivti3` dependency in `libgcc_s_seh-1.dll` on Windows).
     cond_parts.push(format!(
-        "{rhs_bound} <= (static_cast<unsigned __int128>(9223372036854775807ULL) - _aa_{vname}) / _n_{vname}"
+        "(_n_{vname} * {rhs_bound}) <= (static_cast<unsigned __int128>(9223372036854775807ULL) - _aa_{vname})"
     ));
     out.push_str(&format!(
         "{pad}    if (_n_{vname} == 0) {{\n{pad}    }} else if ({}) {{\n",

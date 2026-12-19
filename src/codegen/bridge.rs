@@ -141,7 +141,7 @@ def _pys_buf_ptr(obj, slice_cls, expected_kind, writable):
         let all_params = param_names.join(", ");
 
         out.push_str(&format!(
-            "def _pys_wrap_{py}(_fb):\n    _lib = _pys_ct.CDLL({so:?})\n    _cfn = getattr(_lib, {sym:?})\n    _cfn.argtypes = [{args}]\n    _cfn.restype = {ret}\n    def _wrapper({all_params}):\n        _trap = _PysTrapInfo(0, 0, 0)\n        _keepalive = []\n",
+            "def _pys_wrap_{py}(_fb):\n    try:\n        _lib = _pys_ct.CDLL({so:?})\n    except OSError:\n        try:\n            _lib = _pys_ct.CDLL({so:?}, winmode=0)\n        except (OSError, TypeError):\n            return _fb\n    _cfn = getattr(_lib, {sym:?})\n    _cfn.argtypes = [{args}]\n    _cfn.restype = {ret}\n    def _wrapper({all_params}):\n        _trap = _PysTrapInfo(0, 0, 0)\n        _keepalive = []\n",
             py = spec.py_name,
             so = art.so_path.display().to_string(),
             sym = art.c_symbol,

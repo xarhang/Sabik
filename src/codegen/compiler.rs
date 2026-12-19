@@ -99,7 +99,12 @@ pub fn compile_or_load_region(
     );
     let hash = sha256_hex(key_input.as_bytes());
     let dir = IncrementalCache::cache_root().join(format!("{}_{}", cpu_fp, &hash[..24]));
-    let so_path = dir.join("libregion.so");
+    let lib_name = if cfg!(windows) {
+        "libregion.dll"
+    } else {
+        "libregion.so"
+    };
+    let so_path = dir.join(lib_name);
 
     // Tier 1: Cached precompiled `.so` exists -> instant load even on compiler-less hosts!
     if so_path.is_file() {
@@ -124,7 +129,8 @@ pub fn compile_or_load_region(
     let seq = BUILD_NONCE.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
     let cpp_path = dir.join(format!("region.{pid}.{seq}.cpp"));
-    let tmp_so_path = dir.join(format!("libregion.{pid}.{seq}.so.tmp"));
+    let tmp_ext = if cfg!(windows) { "dll.tmp" } else { "so.tmp" };
+    let tmp_so_path = dir.join(format!("libregion.{pid}.{seq}.{tmp_ext}"));
     std::fs::write(&cpp_path, &region.cpp_source)?;
 
     let mut cmd = Command::new(&cxx.program);
@@ -140,6 +146,9 @@ pub fn compile_or_load_region(
     }
     if !region.spec.fast_math {
         cmd.arg("-ffp-contract=off");
+    }
+    if cfg!(windows) {
+        cmd.arg("-static-libgcc").arg("-static-libstdc++");
     }
 
     cmd.arg(&cpp_path).arg("-o").arg(&tmp_so_path);
